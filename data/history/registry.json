@@ -7358,6 +7358,20 @@
                 "jp_159_1e63b94b"
             ],
             "firstSeenAt": "2026-11-25T01:47:52+09:00"
+        },
+        "jp-tmdb-807": {
+            "key": "jp-tmdb-807",
+            "region": "japan",
+            "title": "セブン",
+            "normalizedTitle": "セブン",
+            "releaseYear": 1996,
+            "releaseDate": "1996-01-27",
+            "releaseDatePrecision": "day",
+            "tmdbId": 807,
+            "legacyIds": [
+                "jp_160_3d18e83f"
+            ],
+            "firstSeenAt": "2026-12-01T17:16:58+09:00"
         }
     },
     "aliases": {
@@ -9361,6 +9375,7 @@
         "jp_174_4c9f3386": "jp-tmdb-698222",
         "jp_183_7c4d3688": "jp-tmdb-1022789",
         "jp_184_9ea21f40": "jp-tmdb-118",
-        "jp_185_f8a4bc5a": "jp-tmdb-16766"
+        "jp_185_f8a4bc5a": "jp-tmdb-16766",
+        "jp_160_3d18e83f": "jp-tmdb-807"
     }
 }

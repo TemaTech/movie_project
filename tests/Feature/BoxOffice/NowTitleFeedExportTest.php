@@ -1,0 +1,351 @@
+<?php
+
+namespace Tests\Feature\BoxOffice;
+
+use App\Console\Commands\ExportStaticSite;
+use Carbon\Carbon;
+use ReflectionMethod;
+use Tests\TestCase;
+
+class NowTitleFeedExportTest extends TestCase
+{
+    private ?string $dir = null;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['app.url' => 'https://mubiran.com']);
+        $this->ensureViteManifest();
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        if ($this->dir !== null) {
+            $this->removeTree($this->dir);
+            $this->dir = null;
+        }
+        parent::tearDown();
+    }
+
+    public function test_now_page_title_and_description_use_the_data_date_in_japan_time(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-06T10:00:00+09:00'));
+        // UTC 12/4 22:30 は日本時間 12/5 07:30。
+        $html = $this->invoke('indexHtml', '/now/', [], null, $this->nowPayload('2026-12-04T22:30:00+00:00'));
+
+        $title = '最新 映画興行収入ランキング（日本・公開中）｜12月5日更新';
+        $this->assertStringContainsString('<title>'.$title.'</title>', $html);
+        $this->assertStringContainsString('<meta property="og:title" content="'.$title.'">', $html);
+        $this->assertStringContainsString('<meta name="twitter:title" content="'.$title.'">', $html);
+
+        $description = $this->metaContent($html, 'name="description"');
+        $this->assertSame($description, $this->metaContent($html, 'property="og:description"'));
+        $this->assertSame($description, $this->metaContent($html, 'name="twitter:description"'));
+        $this->assertStringStartsWith('【12月5日更新】', $description);
+        foreach (['最新', '公開中', '週末興行', '興行収入ランキング'] as $word) {
+            $this->assertStringContainsString($word, $description);
+        }
+        $length = mb_strlen($description);
+        $this->assertGreaterThanOrEqual(110, $length);
+        $this->assertLessThanOrEqual(130, $length);
+
+        // JSON-LD の名前は title と同じ文言。h1・canonical は変えない。
+        $this->assertStringContainsString('"name":"最新 映画興行収入ランキング（日本・公開中）"', $html);
+        $this->assertStringContainsString('<h1 class="page-title now-page-title">公開中映画の勢い（日本）</h1>', $html);
+        $this->assertStringContainsString('<link rel="canonical" href="https://mubiran.com/now/">', $html);
+    }
+
+    public function test_now_page_falls_back_to_the_build_date_in_japan_time(): void
+    {
+        // UTC 12/5 16:00 = 日本時間 12/6 01:00
+        Carbon::setTestNow(Carbon::parse('2026-12-05T16:00:00+00:00'));
+        $meta = $this->invoke('indexMeta', '/now/', [], null, $this->nowPayload(null));
+
+        $this->assertSame('最新 映画興行収入ランキング（日本・公開中）｜12月6日更新', $meta['title']);
+        $this->assertStringStartsWith('【12月6日更新】', $meta['description']);
+    }
+
+    public function test_now_global_page_keeps_its_title(): void
+    {
+        $meta = $this->invoke('indexMeta', '/now/global/', [], null, $this->nowPayload('2026-12-04T22:30:00+00:00'));
+
+        $this->assertSame('公開中映画の興行収入の勢い（世界） | MUBIRAN', $meta['title']);
+    }
+
+    public function test_now_updated_at_prefers_the_latest_gross_increase_of_now_playing_movies(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-06T10:00:00+09:00'));
+        $insights = [
+            'board' => [['key' => 'jp-tmdb-1'], ['key' => 'jp-tmdb-2']],
+            'today' => [],
+            'milestones' => [],
+        ];
+        $moviesById = [
+            'jp-tmdb-1' => ['pageHistory' => ['grossIncreasedAt' => '2026-11-30T12:00:00+09:00']],
+            'jp-tmdb-2' => ['pageHistory' => ['grossIncreasedAt' => '2026-12-01T09:00:00+09:00']],
+        ];
+
+        $this->assertSame(
+            '2026-12-01T09:00:00+09:00',
+            $this->invoke('nowUpdatedAt', $insights, $moviesById, '2026-12-05 03:00:00'),
+        );
+        $this->assertSame(
+            '2026-12-05T03:00:00+09:00',
+            $this->invoke('nowUpdatedAt', ['board' => [], 'today' => [], 'milestones' => []], [], '2026-12-05T03:00:00+09:00'),
+        );
+    }
+
+    public function test_feed_lists_only_written_indexable_pages_with_absolute_urls_and_dates(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
+        $dir = $this->makeOutputDir();
+        $this->writePage($dir, '/now/', '最新 映画興行収入ランキング（日本・公開中）｜12月5日更新', '公開中の説明');
+        $this->writePage($dir, '/now/global/', '公開中映画の興行収入の勢い（世界） | MUBIRAN', '世界の説明');
+        $this->writePage($dir, '/movies/jp-tmdb-1/', '作品A &amp; B（日本）| MUBIRAN', '作品Aの説明');
+        $this->writePage($dir, '/movies/jp-tmdb-3/', '薄い作品 | MUBIRAN', '薄い', 'noindex, follow');
+        $this->writePage($dir, '/movies/jp-tmdb-4/', '別URL作品 | MUBIRAN', '別', 'index, follow', 'https://mubiran.com/movies/other/');
+        $this->writePage($dir, '/series/conan/', '名探偵コナン映画 歴代興行収入ランキング | MUBIRAN', 'コナンの説明');
+        $this->writePage($dir, '/series/brand/ghibli/', 'スタジオジブリ作品 興行収入 | MUBIRAN', 'ジブリの説明');
+
+        $latest = $this->invoke('exportFeed', $dir, [
+            ['path' => '/now/', 'date' => '2026-12-05T03:00:00+09:00', 'kind' => 'now', 'note' => ''],
+            ['path' => '/now/global/', 'date' => '2026-12-04T03:00:00+09:00', 'kind' => 'now', 'note' => ''],
+            ['path' => '/movies/jp-tmdb-1/', 'date' => '2026-12-01T09:00:00+09:00', 'kind' => 'movie', 'note' => '前回発表から+3.4億円。'],
+            ['path' => '/movies/jp-tmdb-2/', 'date' => '2026-12-01T09:00:00+09:00', 'kind' => 'movie', 'note' => ''], // 未書き出し
+            ['path' => '/movies/jp-tmdb-3/', 'date' => '2026-12-01T09:00:00+09:00', 'kind' => 'movie', 'note' => ''], // noindex
+            ['path' => '/movies/jp-tmdb-4/', 'date' => '2026-12-01T09:00:00+09:00', 'kind' => 'movie', 'note' => ''], // canonical 不一致
+            ['path' => '/series/conan/', 'date' => '2026-11-20T00:00:00+09:00', 'kind' => 'series-now', 'note' => ''],
+            ['path' => '/series/brand/ghibli/', 'date' => '2026-12-31T00:00:00+09:00', 'kind' => 'series', 'note' => ''], // 未来日時は丸める
+            ['path' => '/series/no-date/', 'date' => null, 'kind' => 'series', 'note' => ''],
+        ]);
+
+        $this->assertSame('2026-12-05T12:00:00+09:00', $latest);
+        $xml = file_get_contents($dir.'/feed.xml');
+        $feed = $this->parseFeed($xml);
+
+        $this->assertSame('https://mubiran.com/feed.xml', (string) $feed->channel->children('http://www.w3.org/2005/Atom')->link->attributes()->href);
+        $links = [];
+        foreach ($feed->channel->item as $item) {
+            $links[] = (string) $item->link;
+            $this->assertNotSame('', (string) $item->title);
+            $this->assertNotFalse(\DateTimeImmutable::createFromFormat(\DateTimeInterface::RFC2822, (string) $item->pubDate));
+            $this->assertSame('false', (string) $item->guid->attributes()->isPermaLink);
+        }
+        $this->assertSame([
+            'https://mubiran.com/series/brand/ghibli/',
+            'https://mubiran.com/now/',
+            'https://mubiran.com/now/global/',
+            'https://mubiran.com/movies/jp-tmdb-1/',
+            'https://mubiran.com/series/conan/',
+        ], $links);
+
+        $movie = $feed->channel->item[3];
+        $this->assertSame('作品A & B（日本）', (string) $movie->title);
+        $this->assertSame('前回発表から+3.4億円。作品Aの説明', (string) $movie->description);
+        $this->assertSame('Tue, 01 Dec 2026 09:00:00 +0900', (string) $movie->pubDate);
+        $this->assertSame('Sat, 05 Dec 2026 12:00:00 +0900', (string) $feed->channel->item[0]->pubDate);
+    }
+
+    public function test_feed_holds_about_twenty_items_with_movies_capped_and_series_filling_the_rest(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
+        $dir = $this->makeOutputDir();
+        $candidates = [];
+        foreach (['/now/', '/now/global/'] as $path) {
+            $this->writePage($dir, $path, 'now '.$path, 'd');
+            $candidates[] = ['path' => $path, 'date' => '2026-12-05T03:00:00+09:00', 'kind' => 'now', 'note' => ''];
+        }
+        for ($i = 1; $i <= 30; $i++) {
+            $path = '/movies/jp-tmdb-'.$i.'/';
+            $this->writePage($dir, $path, '作品'.$i, 'd');
+            $candidates[] = ['path' => $path, 'date' => sprintf('2026-11-%02dT00:00:00+09:00', $i), 'kind' => 'movie', 'note' => ''];
+        }
+        for ($i = 1; $i <= 15; $i++) {
+            $path = '/series/s'.$i.'/';
+            $this->writePage($dir, $path, 'シリーズ'.$i, 'd');
+            $candidates[] = ['path' => $path, 'date' => sprintf('2026-10-%02dT00:00:00+09:00', $i), 'kind' => $i <= 2 ? 'series-now' : 'series', 'note' => ''];
+        }
+
+        $this->invoke('exportFeed', $dir, $candidates);
+        $feed = $this->parseFeed(file_get_contents($dir.'/feed.xml'));
+        $links = array_map(fn ($item) => (string) $item->link, iterator_to_array($feed->channel->item, false));
+
+        $this->assertCount(20, $links);
+        $this->assertCount(20, array_unique($links));
+        $this->assertCount(12, array_filter($links, fn ($link) => str_contains($link, '/movies/')));
+        $this->assertCount(6, array_filter($links, fn ($link) => str_contains($link, '/series/')));
+        // 最近更新された作品が優先される
+        $this->assertContains('https://mubiran.com/movies/jp-tmdb-30/', $links);
+        $this->assertNotContains('https://mubiran.com/movies/jp-tmdb-18/', $links);
+        // 公開中作品を含むシリーズが先に入る
+        $this->assertContains('https://mubiran.com/series/s1/', $links);
+        $this->assertContains('https://mubiran.com/series/s2/', $links);
+        $this->assertContains('https://mubiran.com/series/s15/', $links);
+        $this->assertNotContains('https://mubiran.com/series/s3/', $links);
+    }
+
+    public function test_feed_candidates_cover_now_pages_now_playing_movies_and_indexable_series(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
+        $japanInsights = [
+            'board' => [
+                ['key' => 'jp-tmdb-1', 'slug' => 'jp-tmdb-1', 'deltaLabel' => '+3.4億円'],
+                ['key' => 'jp-board-only', 'slug' => 'jp-board-only', 'lastIncreaseAt' => '2026-11-28T00:00:00+09:00'],
+            ],
+            'today' => [],
+            'milestones' => [['key' => 'jp-tmdb-1', 'label' => '100億円突破', 'reachedAt' => '2026-12-01T09:00:00+09:00']],
+        ];
+        $globalInsights = ['board' => [['key' => 'tmdb-9', 'slug' => 'tmdb-9']], 'today' => [], 'milestones' => []];
+        $moviesById = [
+            'jp-tmdb-1' => ['id' => 'jp-tmdb-1', 'pageHistory' => ['grossIncreasedAt' => '2026-12-01T09:00:00+09:00']],
+            'tmdb-9' => ['id' => 'tmdb-9', 'updatedAt' => '2026-12-02T03:00:00+09:00'],
+        ];
+        $catalog = ['region' => 'japan', 'series' => [
+            ['slug' => 'a', 'path' => '/series/a/', 'indexable' => true, 'films' => [
+                ['id' => 'jp-tmdb-1', 'releaseDate' => '2026-10-01', 'pageHistory' => ['grossIncreasedAt' => '2026-12-01T09:00:00+09:00']],
+            ]],
+            ['slug' => 'b', 'path' => '/series/b/', 'indexable' => false, 'films' => [['id' => 'x', 'releaseDate' => '2020-01-01']]],
+            ['slug' => 'c', 'path' => '/series/c/', 'indexable' => true, 'films' => [
+                ['id' => 'y', 'releaseDate' => '2020-01-01', 'updatedAt' => '2026-11-01T00:00:00+09:00'],
+            ]],
+        ]];
+
+        $candidates = $this->invoke(
+            'feedCandidates',
+            $globalInsights,
+            $japanInsights,
+            $moviesById,
+            [$catalog],
+            '2026-12-01T09:00:00+09:00',
+            '2026-12-02T03:00:00+09:00',
+        );
+        $byPath = [];
+        foreach ($candidates as $candidate) {
+            $byPath[$candidate['path']] = $candidate;
+        }
+
+        $this->assertSame(['/now/', '/now/global/', '/movies/jp-tmdb-1/', '/movies/jp-board-only/', '/movies/tmdb-9/', '/series/a/', '/series/c/'], array_keys($byPath));
+        $this->assertSame('前回発表から+3.4億円。100億円突破。', $byPath['/movies/jp-tmdb-1/']['note']);
+        $this->assertSame('2026-12-01T09:00:00+09:00', $byPath['/movies/jp-tmdb-1/']['date']);
+        $this->assertSame('2026-11-28T00:00:00+09:00', $byPath['/movies/jp-board-only/']['date']);
+        $this->assertSame('2026-12-02T03:00:00+09:00', $byPath['/movies/tmdb-9/']['date']);
+        $this->assertSame('series-now', $byPath['/series/a/']['kind']);
+        $this->assertSame('series', $byPath['/series/c/']['kind']);
+        $this->assertSame('2026-11-01T00:00:00+09:00', $byPath['/series/c/']['date']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function nowPayload(?string $updatedAt): array
+    {
+        return [
+            'board' => [[
+                'key' => 'jp-tmdb-1',
+                'slug' => 'jp-tmdb-1',
+                'title' => '公開中作品',
+                'delta' => 340_000_000,
+                'deltaLabel' => '+3.4億円',
+                'revenueLabel' => '184.9億円',
+                'boxOffice' => 18_490_000_000,
+            ]],
+            'today' => [],
+            'milestones' => [],
+            'disclaimer' => '日本の興行収入は配給会社の発表ベースです。',
+            'updatedAt' => $updatedAt,
+        ];
+    }
+
+    private function parseFeed(string $xml): \SimpleXMLElement
+    {
+        $previous = libxml_use_internal_errors(true);
+        $feed = simplexml_load_string($xml);
+        libxml_use_internal_errors($previous);
+        $this->assertInstanceOf(\SimpleXMLElement::class, $feed, 'feed.xml must be well-formed XML');
+        $this->assertSame('rss', $feed->getName());
+        $this->assertSame('2.0', (string) $feed['version']);
+        $this->assertNotSame('', (string) $feed->channel->title);
+        $this->assertSame('https://mubiran.com/now/', (string) $feed->channel->link);
+        $this->assertNotSame('', (string) $feed->channel->description);
+
+        return $feed;
+    }
+
+    private function writePage(
+        string $dir,
+        string $path,
+        string $title,
+        string $description,
+        string $robots = 'index, follow',
+        ?string $canonical = null,
+    ): void {
+        $canonical ??= 'https://mubiran.com'.$path;
+        mkdir($dir.$path, 0777, true);
+        file_put_contents($dir.$path.'index.html', <<<HTML
+<!doctype html>
+<html lang="ja"><head>
+    <meta name="description" content="{$description}">
+    <meta name="robots" content="{$robots}">
+    <link rel="canonical" href="{$canonical}">
+    <title>{$title}</title>
+</head><body></body></html>
+HTML);
+    }
+
+    private function makeOutputDir(): string
+    {
+        $this->dir = sys_get_temp_dir().'/mubiran-feed-'.bin2hex(random_bytes(4));
+        mkdir($this->dir, 0777, true);
+
+        return $this->dir;
+    }
+
+    private function removeTree(string $dir): void
+    {
+        if (! is_dir($dir)) {
+            return;
+        }
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+        foreach ($items as $item) {
+            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+        }
+        rmdir($dir);
+    }
+
+    private function metaContent(string $html, string $attribute): string
+    {
+        $this->assertSame(1, preg_match('/<meta '.preg_quote($attribute, '/').' content="([^"]*)">/u', $html, $matches));
+
+        return html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    private function invoke(string $method, mixed ...$arguments): mixed
+    {
+        $reflection = new ReflectionMethod(ExportStaticSite::class, $method);
+        $reflection->setAccessible(true);
+
+        return $reflection->invoke($this->app->make(ExportStaticSite::class), ...$arguments);
+    }
+
+    private function ensureViteManifest(): void
+    {
+        $dir = public_path('build');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0777, true);
+        }
+
+        $path = $dir.'/manifest.json';
+        if (! is_file($path)) {
+            file_put_contents($path, json_encode([
+                'resources/js/static-site.js' => [
+                    'file' => 'assets/static-site-test.js',
+                    'css' => ['assets/static-site-test.css'],
+                ],
+            ]));
+        }
+    }
+}

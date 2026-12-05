@@ -159,10 +159,8 @@ class ExportStaticSite extends Command
             'japan' => $this->moviesForClientPayload($japan),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
 
-        $this->exportNowPlaying($output, $global, $japan, $globalInsights, $japanInsights);
         $this->exportRedirects($output, $history);
         $this->exportLegacyMap($output, $history);
-        $this->exportFeed($output, $globalInsights, $japanInsights);
 
         $this->copyPublicAssets($output);
         $this->exportRobotsTxt($output);
@@ -185,6 +183,10 @@ class ExportStaticSite extends Command
         ];
 
         $boardOnly = $this->boardOnlyMovies($globalInsights, $japanInsights, $global, $japan);
+        $moviesById = $this->moviesById($global, $japan, $boardOnly);
+        $nowJapanUpdatedAt = $this->nowUpdatedAt($japanInsights, $moviesById, $japanLastUpdated);
+        $nowGlobalUpdatedAt = $this->nowUpdatedAt($globalInsights, $moviesById, $globalLastUpdated);
+        $this->exportNowPlaying($output, $global, $japan, $globalInsights, $japanInsights, $nowJapanUpdatedAt);
         $knownIds = $this->knownMovieIds($global, $japan, $boardOnly);
         foreach ($japanSeries['extraMovies'] as $extra) {
             $id = (string) ($extra['id'] ?? '');
@@ -227,8 +229,19 @@ class ExportStaticSite extends Command
         $this->exportBrandPages($output, $japanBrands, $worldBrands);
         $this->exportBrandPages($output, $worldBrands, $japanBrands);
         $this->exportTrustPages($output);
-        $this->exportNowPage($output, $globalInsights, $japanInsights);
+        $this->exportNowPage($output, $globalInsights, $japanInsights, $nowJapanUpdatedAt);
         $this->exportJapanRankingPage($output, $japan, $japanLastUpdated);
+        $feedLastmod = $this->exportFeed(
+            $output,
+            $this->feedCandidates(
+                $globalInsights,
+                $japanInsights,
+                $moviesById,
+                [$japanSeries, $worldSeries, $japanBrands, $worldBrands],
+                $nowJapanUpdatedAt,
+                $nowGlobalUpdatedAt,
+            ),
+        );
         $this->exportSitemap(
             $output,
             $global,
@@ -244,6 +257,7 @@ class ExportStaticSite extends Command
                 $this->seriesSitemapEntries($japanBrands),
                 $this->seriesSitemapEntries($worldBrands),
             ),
+            $feedLastmod,
         );
         File::put($output.'/index.html', $this->indexHtml('/', $global, $globalLastUpdated));
 
@@ -1021,11 +1035,12 @@ TXT;
         return $extra;
     }
 
-    private function exportNowPlaying(string $output, array $global, array $japan, array $globalInsights, array $japanInsights): void
+    private function exportNowPlaying(string $output, array $global, array $japan, array $globalInsights, array $japanInsights, ?string $nowJapanUpdatedAt = null): void
     {
         File::put($output.'/data/now-playing.json', json_encode([
             'generatedAt' => now('Asia/Tokyo')->toIso8601String(),
             'disclaimer' => $this->nowDisclaimer(),
+            'japanSeoTitle' => $this->nowJapanSeoTitle($nowJapanUpdatedAt),
             'japanLastUpdated' => $this->maxLastUpdated(JapaneseMovie::class),
             'globalLastUpdated' => $this->maxLastUpdated(GlobalMovie::class),
             'japan' => [
@@ -1083,65 +1098,203 @@ TXT;
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
     }
 
-    private function exportFeed(string $output, array $globalInsights, array $japanInsights): void
-    {
-        $baseUrl = rtrim(config('app.url'), '/');
-        $items = [];
-        foreach (array_merge($japanInsights['today'], $globalInsights['today']) as $movie) {
-            $items[] = [
-                'title' => ($movie['title'] ?? '').' '.$movie['deltaLabel'],
-                'link' => $baseUrl.'/movies/'.$movie['key'].'/',
-                'date' => $movie['lastChangeAt'] ?? $movie['lastObservedAt'] ?? now('Asia/Tokyo')->toAtomString(),
-                'body' => trim(($movie['deltaLabel'] ?? '').' / '.($movie['dailyPaceLabel'] ?? '').' / '.($movie['passedLabel'] ?? '')),
-            ];
+    /**
+     * フィードに載せる候補。公開中ランキング、最近更新された公開中作品、シリーズ・ブランドページ。
+     * 実在・インデックス可否の確認は exportFeed で書き出し済み HTML に対して行う。
+     *
+     * @param  array<string, mixed>  $globalInsights
+     * @param  array<string, mixed>  $japanInsights
+     * @param  array<string, array<string, mixed>>  $moviesById
+     * @param  list<array<string, mixed>>  $catalogs
+     * @return list<array{path: string, date: ?string, kind: string, note: string}>
+     */
+    private function feedCandidates(
+        array $globalInsights,
+        array $japanInsights,
+        array $moviesById,
+        array $catalogs,
+        ?string $nowJapanUpdatedAt,
+        ?string $nowGlobalUpdatedAt,
+    ): array {
+        $candidates = [
+            ['path' => '/now/', 'date' => $nowJapanUpdatedAt, 'kind' => 'now', 'note' => ''],
+            ['path' => '/now/global/', 'date' => $nowGlobalUpdatedAt, 'kind' => 'now', 'note' => ''],
+        ];
+
+        $nowPlayingIds = [];
+        $notes = [];
+        foreach (array_merge($japanInsights['milestones'] ?? [], $globalInsights['milestones'] ?? []) as $milestone) {
+            $key = is_array($milestone) ? (string) ($milestone['key'] ?? '') : '';
+            if ($key !== '' && ! isset($notes[$key]) && ($milestone['label'] ?? '') !== '') {
+                $notes[$key] = (string) $milestone['label'].'。';
+            }
         }
-        foreach (array_merge($japanInsights['milestones'], $globalInsights['milestones']) as $milestone) {
-            $items[] = [
-                'title' => ($milestone['title'] ?? '').'が'.$milestone['label'],
-                'link' => $baseUrl.'/movies/'.$milestone['key'].'/',
-                'date' => $milestone['reachedAt'],
-                'body' => ($milestone['daysToReach'] !== null ? '公開'.$milestone['daysToReach'].'日目（発表ベース）' : '発表ベース'),
+        foreach (array_merge($japanInsights['board'] ?? [], $globalInsights['board'] ?? []) as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $key = (string) ($item['slug'] ?? $item['key'] ?? '');
+            if ($key === '' || isset($nowPlayingIds[$key])) {
+                continue;
+            }
+            $nowPlayingIds[$key] = true;
+            $movie = $moviesById[$key] ?? null;
+            $date = is_array($movie) ? $this->movieAsOfTimestamp($movie) : null;
+            $date ??= $this->clampAtomTimestamp($this->atomTimestamp($item['lastIncreaseAt'] ?? $item['lastChangeAt'] ?? null));
+            $note = ($item['deltaLabel'] ?? '') !== '' ? '前回発表から'.$item['deltaLabel'].'。' : '';
+            $candidates[] = [
+                'path' => '/movies/'.$this->movieSlug($key).'/',
+                'date' => $date,
+                'kind' => 'movie',
+                'note' => $note.($notes[$key] ?? ''),
             ];
         }
 
-        usort($items, fn (array $a, array $b) => strcmp($b['date'] ?? '', $a['date'] ?? ''));
-        $items = array_slice($items, 0, 30);
-        $now = now('Asia/Tokyo')->toRfc2822String();
+        foreach ($catalogs as $catalog) {
+            $catalogLastmod = $this->seriesCatalogLastmod($catalog);
+            foreach ($catalog['series'] ?? [] as $series) {
+                if (! is_array($series) || empty($series['path']) || empty($series['indexable']) || ! SeriesCatalog::hasListedFilms($series)) {
+                    continue;
+                }
+                $hasNowPlaying = false;
+                foreach ($series['films'] ?? [] as $film) {
+                    if (is_array($film) && isset($nowPlayingIds[(string) ($film['id'] ?? '')])) {
+                        $hasNowPlaying = true;
+                        break;
+                    }
+                }
+                $candidates[] = [
+                    'path' => (string) $series['path'],
+                    'date' => $this->seriesLastmod($series, $catalogLastmod),
+                    'kind' => $hasNowPlaying ? 'series-now' : 'series',
+                    'note' => '',
+                ];
+            }
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * 書き出し済みでインデックス可能なページだけを RSS 2.0 で載せる。返り値は最新項目の日時（sitemap の lastmod 用）。
+     *
+     * @param  list<array{path: string, date: ?string, kind: string, note: string}>  $candidates
+     */
+    private function exportFeed(string $output, array $candidates, int $limit = 20, int $movieLimit = 12): ?string
+    {
+        $baseUrl = rtrim(config('app.url'), '/');
+        $byKind = ['now' => [], 'movie' => [], 'series-now' => [], 'series' => []];
+        $seen = [];
+        foreach ($candidates as $candidate) {
+            $path = (string) ($candidate['path'] ?? '');
+            $kind = (string) ($candidate['kind'] ?? '');
+            $date = $this->clampAtomTimestamp($this->atomTimestamp($candidate['date'] ?? null));
+            if ($path === '' || ! isset($byKind[$kind]) || $date === null || isset($seen[$path])) {
+                continue;
+            }
+            $page = $this->feedPageMeta($output, $baseUrl, $path);
+            if ($page === null) {
+                continue;
+            }
+            $seen[$path] = true;
+            $byKind[$kind][] = [
+                'title' => $page['title'],
+                'link' => $baseUrl.$path,
+                'date' => $date,
+                'body' => trim(($candidate['note'] ?? '').$page['description']),
+            ];
+        }
+
+        $newestFirst = function (array $a, array $b): int {
+            return strcmp($b['date'], $a['date']) ?: strcmp($a['link'], $b['link']);
+        };
+        foreach ($byKind as &$group) {
+            usort($group, $newestFirst);
+        }
+        unset($group);
+
+        $items = array_merge($byKind['now'], array_slice($byKind['movie'], 0, $movieLimit));
+        $series = array_merge($byKind['series-now'], $byKind['series']);
+        $items = array_merge($items, array_slice($series, 0, max(0, $limit - count($items))));
+        $items = array_slice($items, 0, $limit);
+        usort($items, $newestFirst);
 
         $entries = '';
         foreach ($items as $item) {
-            $date = Carbon::parse($item['date'])->toRfc2822String();
-            $entries .= '    <item>'
-                .'<title>'.$this->h($item['title']).'</title>'
-                .'<link>'.$this->h($item['link']).'</link>'
-                .'<guid>'.$this->h($item['link'].'#'.$item['date']).'</guid>'
-                .'<pubDate>'.$this->h($date).'</pubDate>'
-                .'<description>'.$this->h($item['body']).'</description>'
-                ."</item>\n";
+            $entries .= "    <item>\n"
+                .'      <title>'.$this->h($item['title'])."</title>\n"
+                .'      <link>'.$this->h($item['link'])."</link>\n"
+                .'      <guid isPermaLink="false">'.$this->h($item['link'].'#'.$item['date'])."</guid>\n"
+                .'      <pubDate>'.$this->h(Carbon::parse($item['date'])->toRfc2822String())."</pubDate>\n"
+                .'      <description>'.$this->h($item['body'])."</description>\n"
+                ."    </item>\n";
         }
 
+        $now = now('Asia/Tokyo')->toRfc2822String();
+        $eBase = $this->h($baseUrl);
         File::put($output.'/feed.xml', <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>MUBIRAN 公開中の興行収入</title>
-    <link>{$baseUrl}/now/</link>
-    <description>公開中作品の興行収入の伸びとマイルストーン</description>
+    <link>{$eBase}/now/</link>
+    <description>公開中作品の興行収入の更新と、映画シリーズ・ブランドの累計興行収入ページの更新</description>
     <language>ja</language>
     <lastBuildDate>{$now}</lastBuildDate>
+    <atom:link href="{$eBase}/feed.xml" rel="self" type="application/rss+xml"/>
 {$entries}  </channel>
 </rss>
+
 XML);
+
+        return $items === [] ? null : $items[0]['date'];
+    }
+
+    /**
+     * 書き出し済み HTML から title / description を読む。存在しない・noindex・canonical 不一致のページは null。
+     *
+     * @return array{title: string, description: string}|null
+     */
+    private function feedPageMeta(string $output, string $baseUrl, string $path): ?array
+    {
+        if (! str_starts_with($path, '/') || ! str_ends_with($path, '/') || str_contains($path, '..')) {
+            return null;
+        }
+        $file = $output.$path.'index.html';
+        if (! File::isFile($file)) {
+            return null;
+        }
+        $html = (string) File::get($file);
+        $attr = function (string $pattern) use ($html): ?string {
+            return preg_match($pattern, $html, $m) ? html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : null;
+        };
+        $robots = $attr('/<meta name="robots" content="([^"]*)"/u');
+        if ($robots === null || str_contains(strtolower($robots), 'noindex')) {
+            return null;
+        }
+        if ($attr('/<link rel="canonical" href="([^"]*)"/u') !== $baseUrl.$path) {
+            return null;
+        }
+        $title = trim((string) $attr('/<title>([^<]*)<\/title>/u'));
+        $title = trim((string) preg_replace('/\s*[|｜]\s*MUBIRAN$/u', '', $title));
+        if ($title === '') {
+            return null;
+        }
+
+        return [
+            'title' => $title,
+            'description' => trim((string) $attr('/<meta name="description" content="([^"]*)"/u')),
+        ];
     }
 
     /**
      * @param  array<string, mixed>  $globalInsights
      * @param  array<string, mixed>  $japanInsights
      */
-    private function exportNowPage(string $output, array $globalInsights, array $japanInsights): void
+    private function exportNowPage(string $output, array $globalInsights, array $japanInsights, ?string $nowJapanUpdatedAt = null): void
     {
         File::ensureDirectoryExists($output.'/now/global');
-        File::put($output.'/now/index.html', $this->indexHtml('/now/', [], null, $this->nowPayload($japanInsights)));
+        File::put($output.'/now/index.html', $this->indexHtml('/now/', [], null, $this->nowPayload($japanInsights, $nowJapanUpdatedAt)));
         File::put($output.'/now/global/index.html', $this->indexHtml('/now/global/', [], null, $this->nowPayload($globalInsights)));
     }
 
@@ -2516,6 +2669,7 @@ XML);
         array $globalInsights = [],
         array $japanInsights = [],
         array $seriesUrls = [],
+        ?string $feedLastmod = null,
     ): void {
         $baseUrl = rtrim(config('app.url'), '/');
         $moviesById = $this->moviesById($global, $japan, $boardOnly);
@@ -2532,23 +2686,17 @@ XML);
             'priority' => '0.9',
         ], [
             'loc' => "{$baseUrl}/now/",
-            'lastmod' => $this->latestMovieAsOfTimestamp(
-                $this->moviesForInsightItems($this->insightItems($japanInsights), $moviesById),
-                $japanLastUpdated,
-            ),
+            'lastmod' => $this->nowUpdatedAt($japanInsights, $moviesById, $japanLastUpdated),
             'changefreq' => 'daily',
             'priority' => '0.8',
         ], [
             'loc' => "{$baseUrl}/now/global/",
-            'lastmod' => $this->latestMovieAsOfTimestamp(
-                $this->moviesForInsightItems($this->insightItems($globalInsights), $moviesById),
-                $globalLastUpdated,
-            ),
+            'lastmod' => $this->nowUpdatedAt($globalInsights, $moviesById, $globalLastUpdated),
             'changefreq' => 'daily',
             'priority' => '0.8',
         ], [
             'loc' => "{$baseUrl}/feed.xml",
-            'lastmod' => $this->feedLastmod($globalInsights, $japanInsights),
+            'lastmod' => $feedLastmod ?? $this->feedLastmod($globalInsights, $japanInsights),
             'changefreq' => 'daily',
             'priority' => '0.4',
         ], [
@@ -3547,14 +3695,64 @@ HTML;
      * @param  array<string, mixed>  $insights
      * @return array{board: list<array<string, mixed>>, today: list<array<string, mixed>>, milestones: list<array<string, mixed>>, disclaimer: string}
      */
-    private function nowPayload(array $insights): array
+    private function nowPayload(array $insights, ?string $updatedAt = null): array
     {
         return [
             'board' => is_array($insights['board'] ?? null) ? $insights['board'] : [],
             'today' => is_array($insights['today'] ?? null) ? $insights['today'] : [],
             'milestones' => is_array($insights['milestones'] ?? null) ? $insights['milestones'] : [],
             'disclaimer' => $this->nowDisclaimer(),
+            'updatedAt' => $updatedAt,
         ];
+    }
+
+    /**
+     * /now/ のデータ時点。sitemap の /now/ lastmod と同じ値（公開中作品の最新の興収時点、無ければデータセット更新日）。
+     *
+     * @param  array<string, mixed>  $insights
+     * @param  array<string, array<string, mixed>>  $moviesById
+     */
+    private function nowUpdatedAt(array $insights, array $moviesById, ?string $datasetUpdated): ?string
+    {
+        return $this->latestMovieAsOfTimestamp(
+            $this->moviesForInsightItems($this->insightItems($insights), $moviesById),
+            $datasetUpdated,
+        );
+    }
+
+    /**
+     * 「M月D日更新」。データ時点（日本時間）を使い、無ければビルド時点の日本時間。
+     */
+    private function nowUpdatedDateLabel(?string $updatedAt): string
+    {
+        $at = null;
+        if (is_string($updatedAt) && $updatedAt !== '') {
+            try {
+                $at = Carbon::parse($updatedAt)->timezone('Asia/Tokyo');
+            } catch (\Throwable) {
+                $at = null;
+            }
+        }
+        $at ??= now('Asia/Tokyo');
+
+        return $at->format('n月j日').'更新';
+    }
+
+    private function nowJapanSeoName(): string
+    {
+        return '最新 映画興行収入ランキング（日本・公開中）';
+    }
+
+    private function nowJapanSeoTitle(?string $updatedAt): string
+    {
+        return $this->nowJapanSeoName().'｜'.$this->nowUpdatedDateLabel($updatedAt);
+    }
+
+    private function nowJapanSeoDescription(?string $updatedAt): string
+    {
+        $date = $this->nowUpdatedDateLabel($updatedAt);
+
+        return '【'.$date.'】日本で公開中の映画の最新興行収入ランキング。週末興行など配給会社の発表をもとに、累計興収と前回発表からの伸び、1日あたりのペース、10億円・100億円などの節目到達をまとめ、作品ごとの推移グラフとあわせて毎日チェックできます。';
     }
 
     /**
@@ -4083,7 +4281,7 @@ HTML;
         $json = json_encode([
             '@context' => 'https://schema.org',
             '@type' => 'ItemList',
-            'name' => $isGlobal ? '公開中映画の勢い（世界）' : '公開中映画の勢い（日本）',
+            'name' => $isGlobal ? '公開中映画の勢い（世界）' : $this->nowJapanSeoName(),
             'itemListElement' => $elements,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
 
@@ -4109,8 +4307,9 @@ HTML;
             $title = '公開中映画の興行収入の勢い（世界） | MUBIRAN';
             $description = '世界で公開中の映画がどれくらいのペースで興行収入を伸ばしているかを追跡。前回発表からの伸び、1日あたりのペース、マイルストーン到達を毎日確認できます。';
         } elseif ($isNow) {
-            $title = '公開中映画の興行収入の勢い（日本） | MUBIRAN';
-            $description = '日本で公開中の映画がどれくらいのペースで興行収入を伸ばしているかを追跡。前回発表からの伸び、1日あたりのペース、マイルストーン到達を毎日確認できます。';
+            $nowUpdatedAt = is_string($nowPayload['updatedAt'] ?? null) ? $nowPayload['updatedAt'] : null;
+            $title = $this->nowJapanSeoTitle($nowUpdatedAt);
+            $description = $this->nowJapanSeoDescription($nowUpdatedAt);
         } elseif ($isJapanRanking) {
             $title = '日本映画興行収入ランキング | MUBIRAN';
             $description = '日本映画の歴代興行収入ランキング。'.$this->rankingIntro($rankingMovies, $rankingUpdated);

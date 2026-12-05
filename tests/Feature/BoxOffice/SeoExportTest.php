@@ -95,7 +95,8 @@ class SeoExportTest extends TestCase
         ];
         $now = $this->invoke('indexMeta', '/now/', [], null, $payload);
 
-        $this->assertSame('公開中映画の興行収入の勢い（日本） | MUBIRAN', $now['title']);
+        $this->assertStringStartsWith('最新 映画興行収入ランキング（日本・公開中）｜', $now['title']);
+        $this->assertMatchesRegularExpression('/｜\d{1,2}月\d{1,2}日更新$/u', $now['title']);
         $this->assertStringContainsString('now-static', $now['appHtml']);
         $this->assertStringContainsString('<h1 class="page-title now-page-title">公開中映画の勢い（日本）</h1>', $now['appHtml']);
         $this->assertStringContainsString('href="/movies/jp-tmdb-1/"', $now['appHtml']);

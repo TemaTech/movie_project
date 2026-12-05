@@ -22,6 +22,8 @@ const app = document.querySelector('#app');
 let siteData = null;
 let nowPlayingData = null;
 let nowPlayingRequest = null;
+// /now/ の <title> は日付入りでビルド時に書き出す（ExportStaticSite::nowJapanSeoTitle）。クライアントで上書きしない。
+const initialNowJapanTitle = (window.location.pathname.replace(/\/+$/, '') === '/now') ? document.title : '';
 const newsCatalog = new Map();
 
 const defaultState = () => ({
@@ -443,9 +445,10 @@ function titleLine(movie) {
 
 function documentTitle() {
     if (state.view === 'now') {
-        return state.region === 'global'
-            ? '公開中映画の興行収入の勢い（世界） | MUBIRAN'
-            : '公開中映画の興行収入の勢い（日本） | MUBIRAN';
+        if (state.region === 'global') return '公開中映画の興行収入の勢い（世界） | MUBIRAN';
+        return nowPlayingData?.japanSeoTitle
+            || initialNowJapanTitle
+            || '最新 映画興行収入ランキング（日本・公開中）';
     }
     return state.region === 'japan'
         ? '日本映画興行収入ランキング | MUBIRAN'

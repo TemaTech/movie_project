@@ -552,13 +552,17 @@ body.content-page { padding-bottom: 40px; }
 .news-trigger-btn.forecast-chip { text-decoration: none; white-space: nowrap; }
 .ranking-static-forecast { font-size: .8rem; color: var(--accent-blue); white-space: nowrap; }
 .movie-forecast { margin-top: 20px; }
-.movie-forecast-disclaimer { margin-bottom: 10px !important; }
-.movie-forecast-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: .9rem; color: var(--text-secondary); }
-.movie-forecast-table th,
-.movie-forecast-table td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); vertical-align: top; }
-.movie-forecast-table a,
 .movie-forecast a { color: var(--accent-blue); }
-.movie-forecast-method { font-size: .85rem; margin-bottom: 10px !important; }
+.movie-section p.movie-forecast-headline { font-size: 1.3rem; font-weight: 700; line-height: 1.5; color: #FFD700; margin: 0 0 8px; }
+.movie-forecast-note { font-size: .8rem; color: var(--text-secondary); margin: 0 0 8px !important; }
 .movie-forecast-details { font-size: .85rem; color: var(--text-secondary); margin-bottom: 8px; }
-.movie-forecast-details summary { cursor: pointer; margin-bottom: 8px; }
-.movie-forecast-excluded { padding-left: 1.2rem; margin: 4px 0 0; line-height: 1.7; }
+.movie-forecast-details summary { cursor: pointer; }
+.movie-forecast-points { padding-left: 1.2rem; margin: 8px 0 0; line-height: 1.7; }
+.movie-forecast-points ul { padding-left: 1.2rem; margin: 2px 0 4px; }
+
+.movie-trend { margin: 0 0 6px; }
+.movie-trend-svg { max-width: 440px; }
+.movie-trend-chart { width: 100%; height: auto; display: block; }
+.movie-trend-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 4px 0 0; font-size: .9rem; color: var(--text-secondary); }
+.movie-trend-key { display: inline-block; width: 18px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2.5px solid #FFD700; }
+.movie-trend-key.is-forecast { height: 10px; border-top: 2px dashed #FFD700; background: rgba(255, 215, 0, 0.2); }

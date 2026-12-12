@@ -29,6 +29,129 @@
                     }
                 ]
             },
+            "trend": {
+                "about": "作品ページの「興行収入の推移と最終の目安」グラフの材料。actuals は公式発表（東宝など）の節目だけを手で足す。1行に date（集計の最終日、日本時間）・amountYen（累計）・label・announcedOn・announcedBy・sources（https の出典）を書く。日付は古い順、累計は減らないこと（守られていないとグラフは出ない）。自動の値は data/history（Wikipedia の掲載値をビルドごとに記録したもの）から読み、ここには書かない。計算と描画は app/Services/BoxOffice/TrendForecastChart.php。shortTitles はグラフの横線に出す短い作品名（作品ID => 名前。無い作品は自動で短くする）。",
+                "releaseDate": "2026-12-04",
+                "axisDays": 120,
+                "actuals": [
+                    {
+                        "date": "2026-12-04",
+                        "amountYen": 1900000000,
+                        "label": "初日 19億円",
+                        "announcedOn": "2026-12-07",
+                        "announcedBy": "東宝（興行通信社調べ）",
+                        "sources": [
+                            {
+                                "name": "映画『VIVANT』公式サイト NEWS（2026年12月7日）",
+                                "url": "https://vivant.toho-movie.jp/news.html"
+                            },
+                            {
+                                "name": "映画.com（2026年12月7日）",
+                                "url": "https://eiga.com/news/20261207/14/"
+                            }
+                        ]
+                    },
+                    {
+                        "date": "2026-12-06",
+                        "amountYen": 5811000000,
+                        "label": "公開3日間 58億1100万円",
+                        "announcedOn": "2026-12-07",
+                        "announcedBy": "東宝（興行通信社調べ）",
+                        "sources": [
+                            {
+                                "name": "映画『VIVANT』公式サイト NEWS（2026年12月7日、58億円突破）",
+                                "url": "https://vivant.toho-movie.jp/news.html"
+                            },
+                            {
+                                "name": "MOVIE WALKER PRESS（2026年12月8日、58億1100万円）",
+                                "url": "https://press.moviewalker.jp/news/article/1464907/"
+                            }
+                        ]
+                    }
+                ],
+                "shortTitles": {
+                    "jp-tmdb-635302": "鬼滅 無限列車編",
+                    "jp-tmdb-1311031": "鬼滅 無限城編",
+                    "jp-tmdb-129": "千と千尋",
+                    "jp-tmdb-597": "タイタニック",
+                    "jp-tmdb-109445": "アナ雪",
+                    "jp-tmdb-372058": "君の名は。",
+                    "jp-tmdb-128": "もののけ姫",
+                    "jp-tmdb-1379266": "国宝"
+                },
+                "autoSource": {
+                    "name": "Wikipedia「日本歴代興行成績上位の映画一覧」の掲載値（ムビランがビルドごとに自動で記録した日に置く）",
+                    "url": "https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E6%AD%B4%E4%BB%A3%E8%88%88%E8%A1%8C%E6%88%90%E7%B8%BE%E4%B8%8A%E4%BD%8D%E3%81%AE%E6%98%A0%E7%94%BB%E4%B8%80%E8%A6%A7"
+                },
+                "curve": {
+                    "about": "途中の曲がり方は、比べた作品のうち「公開◯日間で◯億円」が報道で確認できた作品の「累計 ÷ 最終興収」を日ごとに直線でつなぎ、平均した形を借りる。最後の節目から最終興収までは報道が無いので、だんだん緩やかになる曲線（2次）でつなぐ。最終興収に届いた日が分からない作品は assumedFinalDay 日目に届いたと仮定する。最後に axisDays 日目の値が 1 になるよう割り戻す。",
+                    "assumedFinalDay": 150,
+                    "films": [
+                        {
+                            "title": "劇場版「鬼滅の刃」無限城編 第一章 猗窩座再来",
+                            "finalYen": 40200190000,
+                            "finalDay": 266,
+                            "finalNote": "終映時（公開266日間）。出典は比べた作品の表と同じ（アニメハック 2026年4月10日）。",
+                            "milestones": [
+                                { "day": 3, "amountYen": 5524298500, "sources": [ { "name": "ORICON NEWS（2025年7月22日）", "url": "https://www.oricon.co.jp/news/2396949/full/" } ] },
+                                { "day": 8, "amountYen": 10000000000, "sources": [ { "name": "ファミ通.com（2025年9月8日、100億突破は公開から8日間）", "url": "https://www.famitsu.com/article/202509/51765" } ] },
+                                { "day": 10, "amountYen": 12872176700, "sources": [ { "name": "PHILE WEB（2025年7月28日、10日間で128億7217万円）", "url": "https://www.phileweb.com/news/hobby/202507/28/7786.html" } ] },
+                                { "day": 23, "amountYen": 20000000000, "sources": [ { "name": "ファミ通.com（2025年9月8日、200億突破は公開から23日間）", "url": "https://www.famitsu.com/article/202509/51765" } ] },
+                                { "day": 46, "amountYen": 30000000000, "sources": [ { "name": "ファミ通.com（2025年9月8日、300億突破は公開から46日間）", "url": "https://www.famitsu.com/article/202509/51765" } ] },
+                                { "day": 52, "amountYen": 31425916900, "sources": [ { "name": "ファミ通.com（2025年9月8日、公開52日間で314億2591万円）", "url": "https://www.famitsu.com/article/202509/51765" } ] }
+                            ]
+                        },
+                        {
+                            "title": "名探偵コナン 隻眼の残像",
+                            "finalYen": 14740000000,
+                            "finalDay": null,
+                            "finalNote": "最終147.4億円（出典は比べた作品の表と同じ）。終映日は確認できなかったため assumedFinalDay を使う。",
+                            "milestones": [
+                                { "day": 1, "amountYen": 1050000000, "sources": [ { "name": "ORICON NEWS（公開初日10.5億円、週ごとの累計表）", "url": "https://www.oricon.co.jp/news/2385437/full/" } ] },
+                                { "day": 3, "amountYen": 3438626700, "sources": [ { "name": "ORICON NEWS（公開3日間）", "url": "https://www.oricon.co.jp/news/2385437/full/" } ] },
+                                { "day": 10, "amountYen": 6340000000, "sources": [ { "name": "ORICON NEWS（公開10日間63.4億円）", "url": "https://www.oricon.co.jp/news/2385437/full/" } ] },
+                                { "day": 19, "amountYen": 10400000000, "sources": [ { "name": "ORICON NEWS（公開19日間104億円）", "url": "https://www.oricon.co.jp/news/2385437/full/" } ] },
+                                { "day": 31, "amountYen": 12200000000, "sources": [ { "name": "ORICON NEWS（公開31日間122億円）", "url": "https://www.oricon.co.jp/news/2385437/full/" } ] },
+                                { "day": 52, "amountYen": 13700000000, "sources": [ { "name": "ORICON NEWS（2025年6月10日、公開52日間137億円）", "url": "https://www.oricon.co.jp/news/2389790/full/" } ] },
+                                { "day": 90, "amountYen": 14400000000, "sources": [ { "name": "ORICON NEWS（2025年7月17日、公開90日間144億円）", "url": "https://www.oricon.co.jp/news/2396224/full/" } ] }
+                            ]
+                        },
+                        {
+                            "title": "キングダム 大将軍の帰還",
+                            "finalYen": 8030000000,
+                            "finalDay": null,
+                            "finalNote": "最終80億3000万円（出典は比べた作品の表と同じ）。",
+                            "milestones": [
+                                { "day": 3, "amountYen": 1629000000, "sources": [ { "name": "映画.com 週末ランキング（2024年7月16日）", "url": "https://eiga.com/ranking/20240716/" } ] },
+                                { "day": 10, "amountYen": 3600000000, "sources": [ { "name": "シネマトゥデイ（2024年7月22日、7月21日までの累計36億円突破）", "url": "https://www.cinematoday.jp/news/N0144066" } ] }
+                            ]
+                        },
+                        {
+                            "title": "劇場版TOKYO MER～走る緊急救命室～南海ミッション",
+                            "finalYen": 5290000000,
+                            "finalDay": null,
+                            "finalNote": "最終52.9億円（出典は比べた作品の表と同じ）。",
+                            "milestones": [
+                                { "day": 3, "amountYen": 911271500, "sources": [ { "name": "MOVIE WALKER PRESS（2025年8月4日）", "url": "https://press.moviewalker.jp/news/article/1283113/" } ] },
+                                { "day": 17, "amountYen": 3200000000, "sources": [ { "name": "ぴあ（2025年8月18日、公開17日間で32億円突破）", "url": "https://lp.p.pia.jp/article/news/435501/index.html" } ] },
+                                { "day": 52, "amountYen": 5020722800, "sources": [ { "name": "映画.com（2025年9月22日、公開52日間で50億2072万円）", "url": "https://eiga.com/news/20250922/21/" } ] }
+                            ]
+                        },
+                        {
+                            "title": "劇場版コード・ブルー -ドクターヘリ緊急救命-",
+                            "finalYen": 9230000000,
+                            "finalDay": null,
+                            "finalNote": "最終92.3億円（出典は比べた作品の表と同じ）。",
+                            "milestones": [
+                                { "day": 3, "amountYen": 1548000000, "sources": [ { "name": "クランクイン!（2018年7月31日）", "url": "https://www.crank-in.net/news/57846" } ] },
+                                { "day": 10, "amountYen": 3600000000, "sources": [ { "name": "映画.com（2018年8月6日、公開10日間で36億円突破）", "url": "https://eiga.com/news/20180806/16" } ] },
+                                { "day": 17, "amountYen": 5200000000, "sources": [ { "name": "MOVIE WALKER PRESS（2018年8月14日、8月12日までの累計52億円突破）", "url": "https://press.moviewalker.jp/news/article/158392/" } ] },
+                                { "day": 22, "amountYen": 6400000000, "sources": [ { "name": "映画.com（2018年8月17日、22日間で64億円突破）", "url": "https://eiga.com/news/20180817/16" } ] }
+                            ]
+                        }
+                    ]
+                }
+            },
             "basisLabel": "実写・ドラマ映画化の過去作8本と、公開直後にファンが集中するシリーズ物3本",
             "groupLabels": {
                 "live": "実写・ドラマ映画化",

@@ -201,7 +201,7 @@ class TrendForecastChartTest extends TestCase
         $this->assertSame(3, $model['start']['day']);
         $this->assertSame(315 * self::OKU, $model['scenarios']['mid']['endYen']);
         $svg = TrendForecastChart::svg($model);
-        $this->assertStringStartsWith('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 400 340" role="img" aria-labelledby="trend-jp-target-title trend-jp-target-desc"', $svg);
+        $this->assertStringStartsWith('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 360 380" role="img" aria-labelledby="trend-jp-target-title trend-jp-target-desc"', $svg);
         $this->assertStringContainsString('<title id="trend-jp-target-title">『対象作品』の興行収入の実績と予想のグラフ</title>', $svg);
         $this->assertStringContainsString('<desc id="trend-jp-target-desc">実績: 初日 19.0億円、3日間 58.1億円。予想（試算で公式の数字ではありません）: 公開120日目に約290〜340億円。横線: 2位 2位作品 403億、3位 3位作品 316億、4位 4位作品 277億。</desc>', $svg);
         $this->assertStringContainsString('>3位 3位作品 316億</text>', $svg);
@@ -221,6 +221,71 @@ class TrendForecastChartTest extends TestCase
         $this->assertStringContainsString('href="https://example.com/day1"', $details);
         $this->assertStringContainsString('下の2本の「累計÷最終」の平均の形を借りました', $details);
         $this->assertStringNotContainsString('途中の形はイメージ', $details);
+    }
+
+    public function test_svg_text_is_one_size_and_fits_inside_the_view_box(): void
+    {
+        $svg = TrendForecastChart::svg(TrendForecastChart::build($this->trend(), $this->forecast(), $this->ranking()));
+
+        // 文字はすべて15単位（スマホの表示幅およそ340pxで実寸14px前後）
+        preg_match_all('/<text [^>]*font-size="(\d+)"/', $svg, $sizes);
+        $this->assertNotEmpty($sizes[1]);
+        $this->assertSame(['15'], array_values(array_unique($sizes[1])));
+        // 右端の幅のラベル（太字）が viewBox の外へはみ出さない（全角1文字・半角0.66文字で見積もる）
+        $this->assertMatchesRegularExpression('/<text x="([\d.]+)"[^>]*font-weight="bold"[^>]*>290〜340億<\/text>/', $svg);
+        preg_match('/<text x="([\d.]+)"[^>]*font-weight="bold"[^>]*>290〜340億<\/text>/', $svg, $m);
+        $this->assertLessThanOrEqual(360, (float) $m[1] + (6 * 0.66 + 2) * 15);
+    }
+
+    public function test_rank_labels_sit_on_a_background_and_avoid_the_band_when_possible(): void
+    {
+        $svg = TrendForecastChart::svg(TrendForecastChart::build($this->trend(), $this->forecast(), $this->ranking()));
+
+        preg_match('/<polygon points="([^"]+)"/', $svg, $m);
+        $band = array_map(fn (string $p) => array_map('floatval', explode(',', $p)), explode(' ', $m[1]));
+        preg_match_all('/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="2" fill="#0a0a0a"\/><text [^>]*>([^<]+)<\/text>/u', $svg, $labels, PREG_SET_ORDER);
+
+        // 3本の横線のラベルすべてに、地の色の矩形を敷いている（帯や点線が文字の上に来ない）
+        $this->assertSame(['2位 2位作品 403億', '3位 3位作品 316億', '4位 4位作品 277億'], array_column($labels, 5));
+        $overlap = [];
+        foreach ($labels as $label) {
+            [$x, $y, $w, $h] = array_map('floatval', array_slice($label, 1, 4));
+            $hits = 0;
+            for ($px = $x; $px <= $x + $w; $px += 2) {
+                for ($py = $y; $py <= $y + $h; $py += 2) {
+                    $hits += $this->inPolygon($px, $py, $band) ? 1 : 0;
+                }
+            }
+            $overlap[$label[5]] = $hits;
+        }
+        // 帯の外に置ける2位・3位は帯と重ならない。4位はどこに置いても帯が横切るので、矩形で帯を隠す
+        $this->assertSame(0, $overlap['2位 2位作品 403億']);
+        $this->assertSame(0, $overlap['3位 3位作品 316億']);
+        // ラベルどうしは重ならない
+        $boxes = array_map(fn (array $l) => array_map('floatval', array_slice($l, 1, 4)), $labels);
+        foreach ($boxes as $i => $a) {
+            foreach (array_slice($boxes, $i + 1) as $b) {
+                $this->assertFalse($a[0] < $b[0] + $b[2] && $b[0] < $a[0] + $a[2] && $a[1] < $b[1] + $b[3] && $b[1] < $a[1] + $a[3]);
+            }
+        }
+    }
+
+    /**
+     * @param  list<array{0: float, 1: float}>  $polygon
+     */
+    private function inPolygon(float $x, float $y, array $polygon): bool
+    {
+        $inside = false;
+        $count = count($polygon);
+        for ($i = 0, $j = $count - 1; $i < $count; $j = $i++) {
+            [$xi, $yi] = $polygon[$i];
+            [$xj, $yj] = $polygon[$j];
+            if (($yi > $y) !== ($yj > $y) && $x < ($xj - $xi) * ($y - $yi) / ($yj - $yi) + $xi) {
+                $inside = ! $inside;
+            }
+        }
+
+        return $inside;
     }
 
     public function test_build_flattens_scenarios_already_passed_by_latest_value(): void

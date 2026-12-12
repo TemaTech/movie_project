@@ -561,8 +561,8 @@ body.content-page { padding-bottom: 40px; }
 .movie-forecast-points ul { padding-left: 1.2rem; margin: 2px 0 4px; }
 
 .movie-trend { margin: 0 0 6px; }
-.movie-trend-svg { max-width: 480px; }
+.movie-trend-svg { max-width: 440px; }
 .movie-trend-chart { width: 100%; height: auto; display: block; }
-.movie-trend-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 4px 0 0; font-size: .85rem; color: var(--text-secondary); }
+.movie-trend-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 4px 0 0; font-size: .9rem; color: var(--text-secondary); }
 .movie-trend-key { display: inline-block; width: 18px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2.5px solid #FFD700; }
 .movie-trend-key.is-forecast { height: 10px; border-top: 2px dashed #FFD700; background: rgba(255, 215, 0, 0.2); }

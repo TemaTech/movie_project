@@ -30,12 +30,12 @@ class SeoExportTest extends TestCase
         $html = $this->invoke('rankingStaticHtml', $this->movies(101), false, '2026-10-24T12:00:00+09:00');
         $json = $this->invoke('rankingItemListJson', $this->movies(101), false);
 
-        $this->assertStringContainsString('<h1 class="page-title">世界映画興行収入ランキング</h1>', $html);
+        $this->assertStringContainsString('<h1 class="page-title">世界の歴代映画興行収入ランキング</h1>', $html);
         $this->assertStringContainsString('1位は『作品1』の1億円（2026年10月24日更新）。', $html);
         $this->assertStringContainsString('href="/movies/movie-1/"', $html);
         $this->assertStringContainsString('href="/movies/movie-100/"', $html);
         $this->assertStringContainsString('href="/movies/movie-101/"', $html);
-        $this->assertStringContainsString('href="/japan/">日本映画興行収入ランキング', $html);
+        $this->assertStringContainsString('href="/japan/">日本の歴代映画興行収入ランキング', $html);
         $this->assertStringContainsString('https://mubiran.com/movies/movie-101/', $json);
     }
 
@@ -45,18 +45,99 @@ class SeoExportTest extends TestCase
         $movies = $this->movies(1);
 
         $japan = $this->invoke('indexMeta', '/japan/', $movies, '2026-10-24T12:00:00+09:00');
-        $this->assertSame('日本映画興行収入ランキング | MUBIRAN', $japan['title']);
+        $this->assertSame('日本の歴代映画興行収入ランキングTOP1【2026年最新】｜MUBIRAN', $japan['title']);
         $this->assertSame('https://mubiran.com/japan/', $japan['canonical']);
-        $this->assertStringContainsString('日本映画の歴代興行収入ランキング。1位は『作品1』の1億円', $japan['description']);
-        $this->assertStringContainsString('<h1 class="page-title">日本映画興行収入ランキング</h1>', $japan['appHtml']);
-        $this->assertStringContainsString('href="/">世界映画興行収入ランキング', $japan['appHtml']);
+        $this->assertStringContainsString('日本の歴代映画興行収入ランキング（邦画・洋画）。1位は『作品1』の1億円（2026年10月24日更新）。', $japan['description']);
+        $this->assertStringContainsString('<h1 class="page-title">日本の歴代映画興行収入ランキング</h1>', $japan['appHtml']);
+        $this->assertStringContainsString('href="/">世界の歴代映画興行収入ランキング', $japan['appHtml']);
         $this->assertStringContainsString('ItemList', $japan['jsonLd']);
         $this->assertStringContainsString('https://mubiran.com/movies/movie-1/', $japan['jsonLd']);
 
         $world = $this->invoke('indexMeta', '/', $movies, '2026-10-24T12:00:00+09:00');
-        $this->assertSame('世界映画興行収入ランキング | MUBIRAN', $world['title']);
+        $this->assertSame('世界の歴代映画興行収入ランキング【2026年最新】｜MUBIRAN', $world['title']);
+        $this->assertSame('世界の歴代映画興行収入ランキング。1位は『作品1』の1億円（2026年10月24日更新）。', $world['description']);
         $this->assertSame('https://mubiran.com/', $world['canonical']);
         $this->assertStringContainsString('href="/movies/movie-1/"', $world['appHtml']);
+    }
+
+    public function test_ranking_titles_use_the_data_year_and_the_real_count_without_a_date(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        Carbon::setTestNow('2027-01-01T10:00:00+09:00');
+        try {
+            // データ更新日の年を使う（ビルドが年をまたいでも更新日が前年なら前年）
+            $japan = $this->invoke('indexMeta', '/japan/', $this->movies(200), '2026-12-31 22:00:00');
+            $this->assertSame('日本の歴代映画興行収入ランキングTOP200【2026年最新】｜MUBIRAN', $japan['title']);
+            $this->assertStringNotContainsString('月', $japan['title']);
+            $this->assertStringNotContainsString('日本映画', $japan['title'].$japan['description'].$japan['appHtml'].$japan['jsonLd']);
+            $this->assertStringContainsString('（2026年12月31日更新）', $japan['description']);
+
+            $this->assertSame(
+                '日本の歴代映画興行収入ランキングTOP187【2027年最新】｜MUBIRAN',
+                $this->invoke('indexMeta', '/japan/', $this->movies(187), '2027-01-01 03:00:00')['title'],
+            );
+            // 更新日が無ければビルド時点の年
+            $this->assertSame(
+                '世界の歴代映画興行収入ランキング【2027年最新】｜MUBIRAN',
+                $this->invoke('indexMeta', '/', $this->movies(3), null)['title'],
+            );
+            $this->assertSame(
+                '日本の歴代映画興行収入ランキング【2027年最新】｜MUBIRAN',
+                $this->invoke('indexMeta', '/japan/', [], null)['title'],
+            );
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_ranking_pages_use_the_same_name_in_title_og_twitter_h1_and_json_ld(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        foreach (['/japan/' => '日本', '/' => '世界'] as $path => $region) {
+            $html = $this->invoke('indexHtml', $path, $this->movies(2), '2026-12-11 22:01:00');
+            $name = $region.'の歴代映画興行収入ランキング';
+            $title = $path === '/japan/' ? $name.'TOP2【2026年最新】｜MUBIRAN' : $name.'【2026年最新】｜MUBIRAN';
+
+            $this->assertStringContainsString('<title>'.$title.'</title>', $html);
+            $this->assertStringContainsString('<meta property="og:title" content="'.$title.'">', $html);
+            $this->assertStringContainsString('<meta name="twitter:title" content="'.$title.'">', $html);
+            $this->assertStringContainsString('<h1 class="page-title">'.$name.'</h1>', $html);
+            $this->assertSame($name, $this->jsonLd($html)['name']);
+            $this->assertStringNotContainsString('映画興行収入ランキング | MUBIRAN', $html);
+        }
+    }
+
+    public function test_ranking_pages_show_sources_basis_and_update_date_below_the_list(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $wikiUrl = 'https://ja.wikipedia.org/wiki/'.rawurlencode('日本歴代興行成績上位の映画一覧');
+
+        $japan = $this->invoke('rankingStaticHtml', $this->movies(2), true, '2026-12-11 22:01:00');
+        $note = substr($japan, (int) strpos($japan, '</ol>'));
+        $this->assertStringContainsString('<aside class="ranking-static-source"', $note);
+        $this->assertStringContainsString('集計の基準: 日本国内の歴代興行収入（円）。邦画・洋画を含みます。', $note);
+        $this->assertStringContainsString('Wikipedia『<a href="'.$wikiUrl.'" target="_blank" rel="noreferrer">日本歴代興行成績上位の映画一覧</a>』', $note);
+        $this->assertStringContainsString('<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>', $note);
+        $this->assertStringContainsString('<a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB（The Movie Database）</a>', $note);
+        $this->assertStringContainsString('This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.', $note);
+        $this->assertStringContainsString('データ更新日: 2026年12月11日', $note);
+        $this->assertStringContainsString('<a href="/about/">このサイトについて</a>', $note);
+        // 更新日は intro（description）と同じ値
+        $this->assertStringContainsString('（2026年12月11日更新）', $japan);
+
+        $world = $this->invoke('rankingStaticHtml', $this->movies(2), false, '2026-12-11 22:03:00');
+        $note = substr($world, (int) strpos($world, '</ol>'));
+        $this->assertStringContainsString('集計の基準: 全世界の累計興行収入（米ドル）。', $note);
+        $this->assertStringContainsString('出典: 興行収入・作品情報・ポスターは <a href="https://www.themoviedb.org/"', $note);
+        $this->assertStringContainsString('This website uses TMDB and the TMDB APIs', $note);
+        $this->assertStringContainsString('データ更新日: 2026年12月11日', $note);
+        $this->assertStringContainsString('<a href="/about/">このサイトについて</a>', $note);
+        $this->assertStringNotContainsString('Wikipedia', $world);
+
+        // 更新日が無いときは日付だけ出さない
+        $undated = $this->invoke('rankingStaticHtml', $this->movies(1), false, null);
+        $this->assertStringNotContainsString('データ更新日', $undated);
+        $this->assertStringContainsString('<a href="/about/">このサイトについて</a>', $undated);
     }
 
     public function test_now_pages_embed_the_same_movies_users_see(): void
@@ -107,7 +188,7 @@ class SeoExportTest extends TestCase
         $this->assertStringContainsString('href="/now/global/"', $now['appHtml']);
         $this->assertStringContainsString('ItemList', $now['jsonLd']);
         $this->assertStringContainsString('https://mubiran.com/movies/jp-tmdb-1/', $now['jsonLd']);
-        $this->assertStringNotContainsString('世界映画興行収入ランキング', $now['appHtml']);
+        $this->assertStringNotContainsString('世界の歴代映画興行収入ランキング', $now['appHtml']);
     }
 
     public function test_now_pages_label_revival_days_as_re_release(): void

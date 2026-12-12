@@ -217,7 +217,9 @@ class SeriesExportTest extends TestCase
         }
 
         $this->assertStringContainsString('<loc>https://mubiran.com/series/</loc>', $xml);
-        $this->assertStringContainsString('<loc>https://mubiran.com/series/名探偵コナン/</loc>', $xml);
+        $this->assertStringContainsString('<loc>https://mubiran.com/series/%E5%90%8D%E6%8E%A2%E5%81%B5%E3%82%B3%E3%83%8A%E3%83%B3/</loc>', $xml);
+        $this->assertStringNotContainsString('名探偵コナン', $xml);
+        $this->assertStringNotContainsString('%25', $xml);
         $this->assertStringNotContainsString('/series/thin/', $xml);
         $this->assertStringContainsString('<lastmod>2026-11-14T00:00:00+09:00</lastmod>', $xml);
         $this->assertStringContainsString('<loc>https://mubiran.com/</loc>', $xml);
@@ -594,7 +596,7 @@ class SeriesExportTest extends TestCase
             'revenue' => '1億円',
         ]], true, null);
         $this->assertStringContainsString('href="/series/"', $ranking);
-        $this->assertStringContainsString('日本映画興行収入ランキング', $ranking);
+        $this->assertStringContainsString('日本の歴代映画興行収入ランキング', $ranking);
     }
 
     public function test_unreleased_films_are_labeled_excluded_from_totals_and_off_the_podium(): void
@@ -862,8 +864,8 @@ class SeriesExportTest extends TestCase
 
         $this->assertStringNotContainsString('2031-12-17', $xml);
         $this->assertStringNotContainsString('2027-03-05', $xml);
-        $this->assertStringContainsString('<loc>https://mubiran.com/series/ドラえもん/</loc>', $xml);
-        $this->assertStringContainsString('<loc>https://mubiran.com/series/global/戦狼-Collection/</loc>', $xml);
+        $this->assertStringContainsString('<loc>https://mubiran.com/series/'.rawurlencode('ドラえもん').'/</loc>', $xml);
+        $this->assertStringContainsString('<loc>https://mubiran.com/series/global/'.rawurlencode('戦狼').'-Collection/</loc>', $xml);
         $this->assertSame('2026-10-01T03:00:00+09:00', $this->invoke('seriesLastmod', $worldCatalog['series'][0], null));
         $this->assertSame('2026-11-14T00:00:00+09:00', $this->invoke('seriesLastmod', $japanCatalog['series'][0], '2026-11-14T00:00:00+09:00'));
 

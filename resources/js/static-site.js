@@ -450,9 +450,21 @@ function documentTitle() {
             || initialNowJapanTitle
             || '最新 映画興行収入ランキング（日本・公開中）';
     }
-    return state.region === 'japan'
-        ? '日本映画興行収入ランキング | MUBIRAN'
-        : '世界映画興行収入ランキング | MUBIRAN';
+    return rankingSeoTitle(state.region === 'japan');
+}
+
+// ExportStaticSite::rankingSeoName と揃える
+function rankingSeoName(isJapan) {
+    return isJapan ? '日本の歴代映画興行収入ランキング' : '世界の歴代映画興行収入ランキング';
+}
+
+// ExportStaticSite::rankingSeoTitle と揃える。年はデータ更新日（日本時間の "Y-m-d H:i:s"）の年。
+function rankingSeoTitle(isJapan) {
+    const updated = isJapan ? siteData?.japanLastUpdated : siteData?.globalLastUpdated;
+    const year = /^\d{4}/.test(updated || '') ? updated.slice(0, 4) : String(new Date().getFullYear());
+    const count = isJapan ? (siteData?.japan?.length || 0) : 0;
+    const top = count > 0 ? `TOP${count}` : '';
+    return `${rankingSeoName(isJapan)}${top}【${year}年最新】｜MUBIRAN`;
 }
 
 function bindMovieInteractions(data) {
@@ -664,7 +676,7 @@ function render(data) {
     const top = movies.filter((movie) => movie.rank <= 3);
     const rest = movies.filter((movie) => movie.rank > 3);
     const isJapan = state.region === 'japan';
-    const title = isJapan ? '日本映画興行収入ランキング' : '世界映画興行収入ランキング';
+    const title = rankingSeoName(isJapan);
     const lastUpdated = isJapan ? data.japanLastUpdated : data.globalLastUpdated;
 
     app.innerHTML = `${headerHtml()}

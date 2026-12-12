@@ -594,7 +594,7 @@ class SeriesExportTest extends TestCase
             'revenue' => '1億円',
         ]], true, null);
         $this->assertStringContainsString('href="/series/"', $ranking);
-        $this->assertStringContainsString('日本映画興行収入ランキング', $ranking);
+        $this->assertStringContainsString('日本の歴代映画興行収入ランキング', $ranking);
     }
 
     public function test_unreleased_films_are_labeled_excluded_from_totals_and_off_the_podium(): void

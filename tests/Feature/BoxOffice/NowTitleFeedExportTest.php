@@ -147,6 +147,39 @@ class NowTitleFeedExportTest extends TestCase
         $this->assertSame('Sat, 05 Dec 2026 12:00:00 +0900', (string) $feed->channel->item[0]->pubDate);
     }
 
+    public function test_feed_items_never_repeat_a_url(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
+        $dir = $this->makeOutputDir();
+        $this->writePage($dir, '/now/', '最新 映画興行収入ランキング（日本・公開中）｜12月5日更新', '公開中の説明');
+        $this->writePage($dir, '/now/global/', '公開中映画の興行収入の勢い（世界） | MUBIRAN', '世界の説明');
+        $this->writePage($dir, '/movies/jp-tmdb-1/', '作品A | MUBIRAN', '作品Aの説明');
+        $this->writePage($dir, '/series/conan/', 'コナン | MUBIRAN', 'コナンの説明');
+
+        $this->invoke('exportFeed', $dir, [
+            ['path' => '/now/', 'date' => '2026-12-05T03:00:00+09:00', 'kind' => 'now', 'note' => ''],
+            ['path' => '/now/global/', 'date' => '2026-12-04T03:00:00+09:00', 'kind' => 'now', 'note' => ''],
+            ['path' => '/now/', 'date' => '2026-12-05T06:00:00+09:00', 'kind' => 'now', 'note' => ''],
+            ['path' => '/now/', 'date' => '2026-12-05T06:00:00+09:00', 'kind' => 'series', 'note' => ''],
+            ['path' => '/movies/jp-tmdb-1/', 'date' => '2026-12-01T09:00:00+09:00', 'kind' => 'movie', 'note' => ''],
+            ['path' => '/movies/jp-tmdb-1/', 'date' => '2026-12-02T09:00:00+09:00', 'kind' => 'movie', 'note' => ''],
+            ['path' => '/series/conan/', 'date' => '2026-11-20T00:00:00+09:00', 'kind' => 'series-now', 'note' => ''],
+            ['path' => '/series/conan/', 'date' => '2026-11-20T00:00:00+09:00', 'kind' => 'series', 'note' => ''],
+        ]);
+
+        $feed = $this->parseFeed(file_get_contents($dir.'/feed.xml'));
+        $links = [];
+        foreach ($feed->channel->item as $item) {
+            $links[] = (string) $item->link;
+        }
+
+        $this->assertCount(4, $links);
+        $this->assertSame($links, array_values(array_unique($links)));
+        $this->assertSame(1, count(array_keys($links, 'https://mubiran.com/now/', true)));
+        // チャンネル自体の <link> は /now/ のまま（item とは別物）
+        $this->assertSame('https://mubiran.com/now/', (string) $feed->channel->link);
+    }
+
     public function test_feed_holds_about_twenty_items_with_movies_capped_and_series_filling_the_rest(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));

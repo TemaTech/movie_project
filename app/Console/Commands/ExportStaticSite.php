@@ -1189,17 +1189,19 @@ TXT;
             $path = (string) ($candidate['path'] ?? '');
             $kind = (string) ($candidate['kind'] ?? '');
             $date = $this->clampAtomTimestamp($this->atomTimestamp($candidate['date'] ?? null));
-            if ($path === '' || ! isset($byKind[$kind]) || $date === null || isset($seen[$path])) {
+            $link = $baseUrl.$path;
+            // 同じ URL は最初の候補だけ載せる（item の重複を作らない）。
+            if ($path === '' || ! isset($byKind[$kind]) || $date === null || isset($seen[$link])) {
                 continue;
             }
             $page = $this->feedPageMeta($output, $baseUrl, $path);
             if ($page === null) {
                 continue;
             }
-            $seen[$path] = true;
+            $seen[$link] = true;
             $byKind[$kind][] = [
                 'title' => $page['title'],
-                'link' => $baseUrl.$path,
+                'link' => $link,
                 'date' => $date,
                 'body' => trim(($candidate['note'] ?? '').$page['description']),
             ];
@@ -3770,12 +3772,76 @@ HTML;
     /**
      * @param  list<array<string, mixed>>  $movies
      */
+    private function rankingSeoName(bool $isJapan): string
+    {
+        return $isJapan ? '日本の歴代映画興行収入ランキング' : '世界の歴代映画興行収入ランキング';
+    }
+
+    /**
+     * 「【2026年最新】」の年。ランキングのデータ更新日（日本時間）の年で、無ければビルド時点の年。
+     */
+    private function rankingSeoYear(?string $updatedAt): int
+    {
+        if (is_string($updatedAt) && $updatedAt !== '') {
+            try {
+                // formatRankingDate（画面と description の更新日）と同じ読み方にして、年と日付をずらさない。
+                return Carbon::parse($updatedAt)->timezone('Asia/Tokyo')->year;
+            } catch (\Throwable) {
+                // ビルド時点の年を使う
+            }
+        }
+
+        return now('Asia/Tokyo')->year;
+    }
+
+    /**
+     * / と /japan/ の title。日付は入れず年だけにする（日付は description と画面に出す）。
+     * 日本は掲載件数を「TOP200」のように付ける。件数はデータの実件数。
+     *
+     * @param  list<array<string, mixed>>  $movies
+     */
+    private function rankingSeoTitle(array $movies, bool $isJapan, ?string $updatedAt): string
+    {
+        $count = count($movies);
+        $top = $isJapan && $count > 0 ? 'TOP'.$count : '';
+
+        return $this->rankingSeoName($isJapan).$top.'【'.$this->rankingSeoYear($updatedAt).'年最新】｜MUBIRAN';
+    }
+
+    /**
+     * ランキング表の下の出典・集計基準・更新日の注記。文言とリンク先は /about/ に合わせる。
+     */
+    private function rankingSourceNoteHtml(bool $isJapan, ?string $updatedAt): string
+    {
+        $wikiUrl = 'https://ja.wikipedia.org/wiki/'.rawurlencode('日本歴代興行成績上位の映画一覧');
+        $ccUrl = 'https://creativecommons.org/licenses/by-sa/4.0/deed.ja';
+        $tmdbLink = '<a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB（The Movie Database）</a>';
+
+        if ($isJapan) {
+            $basis = '集計の基準: 日本国内の歴代興行収入（円）。邦画・洋画を含みます。';
+            $source = '出典: 日本の歴代興行収入は Wikipedia『<a href="'.$this->h($wikiUrl).'" target="_blank" rel="noreferrer">日本歴代興行成績上位の映画一覧</a>』（<a href="'.$this->h($ccUrl).'" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>）。作品情報・ポスターは '.$tmdbLink.'。';
+        } else {
+            $basis = '集計の基準: 全世界の累計興行収入（米ドル）。';
+            $source = '出典: 興行収入・作品情報・ポスターは '.$tmdbLink.'。';
+        }
+
+        $updated = $this->formatRankingDate($updatedAt);
+        $last = ($updated ? 'データ更新日: '.$this->h($updated).' · ' : '').'<a href="/about/">このサイトについて</a>';
+
+        return '<aside class="ranking-static-source" aria-label="出典と集計の基準">'
+            .'<p><small>'.$basis.'</small></p>'
+            .'<p><small>'.$source.'</small></p>'
+            .'<p><small>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</small></p>'
+            .'<p><small>'.$last.'</small></p>'
+            .'</aside>';
+    }
+
     private function rankingStaticHtml(array $movies, bool $isJapan, ?string $updatedAt): string
     {
-        $heading = $isJapan ? '日本映画興行収入ランキング' : '世界映画興行収入ランキング';
+        $heading = $this->rankingSeoName($isJapan);
         $intro = $this->rankingIntro($movies, $updatedAt);
         $otherHref = $isJapan ? '/' : '/japan/';
-        $otherLabel = $isJapan ? '世界映画興行収入ランキング' : '日本映画興行収入ランキング';
+        $otherLabel = $this->rankingSeoName(! $isJapan);
         $items = '';
         foreach ($movies as $movie) {
             $slug = $this->movieSlug((string) ($movie['slug'] ?? $movie['id'] ?? ''));
@@ -3791,6 +3857,7 @@ HTML;
             .'<h1 class="page-title">'.$this->h($heading).'</h1>'
             .'<p class="ranking-static-intro">'.$this->h($intro).'</p>'
             .'<ol class="ranking-static-list">'."\n".$items.'</ol>'
+            .$this->rankingSourceNoteHtml($isJapan, $updatedAt)
             .'<p class="ranking-static-switch"><a href="'.$this->h($otherHref).'">'.$this->h($otherLabel).'</a>'
             .' · <a href="/series/">シリーズ興行収入</a></p>'
             .$this->popularSeriesHtml($isJapan)
@@ -3867,7 +3934,7 @@ HTML;
         $json = json_encode([
             '@context' => 'https://schema.org',
             '@type' => 'ItemList',
-            'name' => $isJapan ? '日本映画興行収入ランキング' : '世界映画興行収入ランキング',
+            'name' => $this->rankingSeoName($isJapan),
             'itemListElement' => $elements,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
 
@@ -4311,11 +4378,11 @@ HTML;
             $title = $this->nowJapanSeoTitle($nowUpdatedAt);
             $description = $this->nowJapanSeoDescription($nowUpdatedAt);
         } elseif ($isJapanRanking) {
-            $title = '日本映画興行収入ランキング | MUBIRAN';
-            $description = '日本映画の歴代興行収入ランキング。'.$this->rankingIntro($rankingMovies, $rankingUpdated);
+            $title = $this->rankingSeoTitle($rankingMovies, true, $rankingUpdated);
+            $description = '日本の歴代映画興行収入ランキング（邦画・洋画）。'.$this->rankingIntro($rankingMovies, $rankingUpdated);
         } else {
-            $title = '世界映画興行収入ランキング | MUBIRAN';
-            $description = '世界映画の歴代興行収入ランキング。'.$this->rankingIntro($rankingMovies, $rankingUpdated);
+            $title = $this->rankingSeoTitle($rankingMovies, false, $rankingUpdated);
+            $description = '世界の歴代映画興行収入ランキング。'.$this->rankingIntro($rankingMovies, $rankingUpdated);
         }
 
         return [

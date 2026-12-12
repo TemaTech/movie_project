@@ -147,6 +147,68 @@ class NowTitleFeedExportTest extends TestCase
         $this->assertSame('Sat, 05 Dec 2026 12:00:00 +0900', (string) $feed->channel->item[0]->pubDate);
     }
 
+    public function test_feed_links_percent_encode_japanese_paths_once(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
+        $dir = $this->makeOutputDir();
+        $this->writePage($dir, '/now/', '公開中 | MUBIRAN', '公開中の説明');
+        $this->writePage($dir, '/series/名探偵コナン/', '名探偵コナン映画 | MUBIRAN', 'コナンの説明');
+
+        $this->invoke('exportFeed', $dir, [
+            ['path' => '/now/', 'date' => '2026-12-05T03:00:00+09:00', 'kind' => 'now', 'note' => ''],
+            ['path' => '/series/名探偵コナン/', 'date' => '2026-12-01T00:00:00+09:00', 'kind' => 'series', 'note' => ''],
+            // 同じページの重複候補はエンコード前の URL で除かれる
+            ['path' => '/series/名探偵コナン/', 'date' => '2026-12-02T00:00:00+09:00', 'kind' => 'series-now', 'note' => ''],
+        ]);
+
+        $xml = (string) file_get_contents($dir.'/feed.xml');
+        $encoded = 'https://mubiran.com/series/%E5%90%8D%E6%8E%A2%E5%81%B5%E3%82%B3%E3%83%8A%E3%83%B3/';
+        $feed = $this->parseFeed($xml);
+        $links = [];
+        foreach ($feed->channel->item as $item) {
+            $links[] = (string) $item->link;
+        }
+
+        $this->assertSame(['https://mubiran.com/now/', $encoded], $links);
+        $this->assertSame($encoded.'#2026-12-01T00:00:00+09:00', (string) $feed->channel->item[1]->guid);
+        $this->assertSame('https://mubiran.com/now/', (string) $feed->channel->link);
+        $this->assertStringNotContainsString('%25', $xml);
+        $this->assertStringNotContainsString('<link>https://mubiran.com/series/名探偵', $xml);
+        // タイトルと説明の日本語はそのまま
+        $this->assertSame('名探偵コナン映画', (string) $feed->channel->item[1]->title);
+    }
+
+    public function test_url_path_encoding_keeps_host_slashes_ascii_and_existing_escapes(): void
+    {
+        $encoded = 'https://mubiran.com/series/%E5%90%8D%E6%8E%A2%E5%81%B5%E3%82%B3%E3%83%8A%E3%83%B3/';
+
+        $this->assertSame($encoded, $this->invoke('encodeUrlPath', 'https://mubiran.com/series/名探偵コナン/'));
+        // すでにエンコード済みの値は変えない（二重エンコードしない）
+        $this->assertSame($encoded, $this->invoke('encodeUrlPath', $encoded));
+        $this->assertSame($encoded, $this->invoke('encodeUrlPath', $this->invoke('encodeUrlPath', 'https://mubiran.com/series/名探偵コナン/')));
+        // 一部だけエンコード済みでも、残りだけをエンコードする
+        $this->assertSame($encoded, $this->invoke('encodeUrlPath', 'https://mubiran.com/series/%E5%90%8D探偵コナン/'));
+        // ASCII の URL は変えない
+        foreach ([
+            'https://mubiran.com/',
+            'https://mubiran.com/now/global/',
+            'https://mubiran.com/movies/jp-tmdb-1/',
+            'https://mubiran.com/series/global/brand/mcu/',
+            'https://mubiran.com/feed.xml',
+            'http://localhost:8000/series/a-b_c.d~e/',
+        ] as $ascii) {
+            $this->assertSame($ascii, $this->invoke('encodeUrlPath', $ascii));
+        }
+        // 英数字と記号の混じったパス、半端な % と空白
+        $this->assertSame(
+            'https://mubiran.com/series/global/'.rawurlencode('戦狼').'-Collection/',
+            $this->invoke('encodeUrlPath', 'https://mubiran.com/series/global/戦狼-Collection/'),
+        );
+        $this->assertSame('https://mubiran.com/a%25b%20c/', $this->invoke('encodeUrlPath', 'https://mubiran.com/a%b c/'));
+        // ホストは変えない
+        $this->assertStringStartsWith('https://mubiran.com/', $this->invoke('encodeUrlPath', 'https://mubiran.com/ドラえもん/'));
+    }
+
     public function test_feed_items_never_repeat_a_url(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));

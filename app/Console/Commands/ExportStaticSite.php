@@ -1221,19 +1221,21 @@ TXT;
         $items = array_slice($items, 0, $limit);
         usort($items, $newestFirst);
 
+        // 重複排除は上でエンコード前の URL で済ませ、出力だけパスをパーセントエンコードする。
         $entries = '';
         foreach ($items as $item) {
+            $link = $this->encodeUrlPath($item['link']);
             $entries .= "    <item>\n"
                 .'      <title>'.$this->h($item['title'])."</title>\n"
-                .'      <link>'.$this->h($item['link'])."</link>\n"
-                .'      <guid isPermaLink="false">'.$this->h($item['link'].'#'.$item['date'])."</guid>\n"
+                .'      <link>'.$this->h($link)."</link>\n"
+                .'      <guid isPermaLink="false">'.$this->h($link.'#'.$item['date'])."</guid>\n"
                 .'      <pubDate>'.$this->h(Carbon::parse($item['date'])->toRfc2822String())."</pubDate>\n"
                 .'      <description>'.$this->h($item['body'])."</description>\n"
                 ."    </item>\n";
         }
 
         $now = now('Asia/Tokyo')->toRfc2822String();
-        $eBase = $this->h($baseUrl);
+        $eBase = $this->h($this->encodeUrlPath($baseUrl));
         File::put($output.'/feed.xml', <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
@@ -1250,6 +1252,25 @@ TXT;
 XML);
 
         return $items === [] ? null : $items[0]['date'];
+    }
+
+    /**
+     * sitemap.xml / feed.xml 用に、URL のパス部分だけを UTF-8 でパーセントエンコードする。
+     * スキーム・ホストと「/」はそのまま。すでに %XX になっている箇所は触らないので二重エンコードしない。
+     * 「%」の後ろが16進2桁でないときだけ %25 にする。ASCII の安全な文字だけの URL は変わらない。
+     */
+    private function encodeUrlPath(string $url): string
+    {
+        if (! preg_match('#^([A-Za-z][A-Za-z0-9+.\-]*://[^/?\#]*)?([^?\#]*)(.*)$#s', $url, $m)) {
+            return $url;
+        }
+        $path = (string) preg_replace_callback(
+            "/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\\-._~!$&'()*+,;=:@\\/%]/",
+            fn (array $match): string => rawurlencode($match[0]),
+            $m[2],
+        );
+
+        return $m[1].$path.$m[3];
     }
 
     /**
@@ -2735,7 +2756,7 @@ XML);
         foreach ($urls as $url) {
             $lastmod = is_string($url['lastmod'] ?? null) ? $this->clampAtomTimestamp($url['lastmod']) : null;
             $body .= "    <url>\n";
-            $body .= '        <loc>'.$this->h($url['loc'])."</loc>\n";
+            $body .= '        <loc>'.$this->h($this->encodeUrlPath((string) $url['loc']))."</loc>\n";
             if (is_string($lastmod) && $lastmod !== '') {
                 $body .= '        <lastmod>'.$this->h($lastmod)."</lastmod>\n";
             }

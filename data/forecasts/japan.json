@@ -1,0 +1,431 @@
+{
+    "about": "公開中の作品の最終興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。計算は app/Services/BoxOffice/OpeningForecast.php。showUntil（日本時間でその日まで）を過ぎると作品ページの欄と /japan/ の印は自動で出なくなる。",
+    "forecasts": [
+        {
+            "movieId": "jp-tmdb-1653140",
+            "title": "VIVANT",
+            "showUntil": "2027-03-31",
+            "latest": {
+                "periodDays": 3,
+                "periodLabel": "公開3日間（2026年12月4日〜6日）",
+                "amountYen": 5811000000,
+                "amountLabel": "58億1100万円",
+                "audienceLabel": "動員358万8000人",
+                "announcedOn": "2026-12-07",
+                "announcedBy": "東宝",
+                "note": "東宝発表は「興収58億円突破」。端数まで載せた報道の値を使う。2026年12月13日時点で100億円突破などの新しい公式発表は見つかっていない。",
+                "sources": [
+                    {
+                        "name": "朝日新聞",
+                        "url": "https://www.asahi.com/articles/ASVD43PX8VD4UCVL03WM.html"
+                    },
+                    {
+                        "name": "スポニチアネックス（2026年12月8日）",
+                        "url": "https://www.sponichi.co.jp/entertainment/news/2026/12/08/kiji/20261207s00041000346000c.html"
+                    },
+                    {
+                        "name": "MOVIE WALKER PRESS（2026年12月8日）",
+                        "url": "https://press.moviewalker.jp/news/article/1464907/"
+                    }
+                ]
+            },
+            "basisLabel": "実写・ドラマ映画化の過去作8本と、公開直後にファンが集中するシリーズ物3本",
+            "groupLabels": {
+                "live": "実写・ドラマ映画化",
+                "series": "ファン集中型のシリーズ物（アニメ）"
+            },
+            "quantiles": {
+                "low": 0.25,
+                "mid": 0.5,
+                "high": 0.75
+            },
+            "quantileNote": "",
+            "comparables": [
+                {
+                    "title": "劇場版コード・ブルー -ドクターヘリ緊急救命-",
+                    "year": 2018,
+                    "kind": "ドラマ映画化（実写）",
+                    "group": "live",
+                    "openingYen": 1548000000,
+                    "openingLabel": "公開3日間（2018年7月27日〜29日）15億4800万円",
+                    "openingSources": [
+                        {
+                            "name": "クランクイン!（2018年7月31日）",
+                            "url": "https://www.crank-in.net/news/57846"
+                        }
+                    ],
+                    "finalYen": 9230000000,
+                    "finalLabel": "92.3億円（2018年の年間ランキング）",
+                    "finalSources": [
+                        {
+                            "name": "映画.com（2018年12月31日）",
+                            "url": "https://eiga.com/news/20181231/3/"
+                        }
+                    ],
+                    "note": "最終値は2018年末の年間ランキング記事の値。別の記事では92.4億円・93億円の表記もある。"
+                },
+                {
+                    "title": "映画 ミステリと言う勿れ",
+                    "year": 2023,
+                    "kind": "ドラマ映画化（実写）",
+                    "group": "live",
+                    "openingYen": 850000000,
+                    "openingLabel": "公開3日間（2023年9月15日〜17日）8億5000万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2023年9月19日）",
+                            "url": "https://eiga.com/ranking/20230919/"
+                        }
+                    ],
+                    "finalYen": 4800000000,
+                    "finalLabel": "48.0億円（2024年1月末現在の一覧）",
+                    "finalSources": [
+                        {
+                            "name": "MOVIE WALKER PRESS（2024年2月7日、2023年の興収10億円以上作品リスト）",
+                            "url": "https://press.moviewalker.jp/news/article/1180065/p2/"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "劇場版TOKYO MER～走る緊急救命室～南海ミッション",
+                    "year": 2025,
+                    "kind": "ドラマ映画化（実写）",
+                    "group": "live",
+                    "openingYen": 911271500,
+                    "openingLabel": "公開3日間（2025年8月1日〜3日）9億1127万1500円",
+                    "openingSources": [
+                        {
+                            "name": "MOVIE WALKER PRESS（2025年8月4日）",
+                            "url": "https://press.moviewalker.jp/news/article/1283113/"
+                        }
+                    ],
+                    "finalYen": 5290000000,
+                    "finalLabel": "52.9億円（2026年1月末時点、映連発表）",
+                    "finalSources": [
+                        {
+                            "name": "MOVIE WALKER PRESS（2026年1月28日）",
+                            "url": "https://press.moviewalker.jp/news/article/1323261/"
+                        }
+                    ],
+                    "note": "文化通信社の集計（一部推定、2025年12月31日記事）では52億7000万円。"
+                },
+                {
+                    "title": "劇場版ドクターX FINAL",
+                    "year": 2024,
+                    "kind": "ドラマ映画化（実写）",
+                    "group": "live",
+                    "openingYen": 603800000,
+                    "openingLabel": "公開3日間（2024年12月6日〜8日）約6億380万円",
+                    "openingSources": [
+                        {
+                            "name": "日刊ゲンダイ（2024年12月15日）",
+                            "url": "https://www.nikkan-gendai.com/articles/view/geino/364939"
+                        }
+                    ],
+                    "finalYen": 3280000000,
+                    "finalLabel": "32.8億円（興行通信社調べ）",
+                    "finalSources": [
+                        {
+                            "name": "映画.com（2026年3月4日）",
+                            "url": "https://eiga.com/news/20260304/2/"
+                        }
+                    ],
+                    "note": "公開3日間の値は記事の「約」付きの表記。"
+                },
+                {
+                    "title": "コンフィデンスマンJP 英雄編",
+                    "year": 2022,
+                    "kind": "ドラマ映画化（実写）",
+                    "group": "live",
+                    "openingYen": 590000000,
+                    "openingLabel": "公開3日間（2022年1月14日〜16日）5億9000万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2022年1月17日）",
+                            "url": "https://eiga.com/ranking/20220117/"
+                        }
+                    ],
+                    "finalYen": 2890000000,
+                    "finalLabel": "28.9億円（2023年1月時点、映連発表）",
+                    "finalSources": [
+                        {
+                            "name": "MOVIE WALKER PRESS（2023年2月2日、2022年の興収10億円以上作品リスト）",
+                            "url": "https://press.moviewalker.jp/news/article/1122971/p2/"
+                        }
+                    ],
+                    "note": "公開3日間の値は記事の「5億9000万円を超える」という表記。"
+                },
+                {
+                    "title": "ラストマイル",
+                    "year": 2024,
+                    "kind": "実写（ドラマと世界観を共有するオリジナル）",
+                    "group": "live",
+                    "openingYen": 978000000,
+                    "openingLabel": "公開3日間（2024年8月23日〜25日）9億7800万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2024年8月26日）",
+                            "url": "https://eiga.com/ranking/20240826/"
+                        }
+                    ],
+                    "finalYen": 5910000000,
+                    "finalLabel": "59億1000万円（文化通信社、一部推定）",
+                    "finalSources": [
+                        {
+                            "name": "シネマトゥデイ（2024年12月31日、2024年邦画興収ベストテン）",
+                            "url": "https://www.cinematoday.jp/news/N0146705"
+                        }
+                    ],
+                    "note": "最終値は2024年末時点の文化通信社の集計で、一部推定を含む。"
+                },
+                {
+                    "title": "キングダム 運命の炎",
+                    "year": 2023,
+                    "kind": "実写（漫画原作のシリーズ）",
+                    "group": "live",
+                    "openingYen": 1051000000,
+                    "openingLabel": "公開3日間（2023年7月28日〜30日）10億5100万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2023年7月31日）",
+                            "url": "https://eiga.com/ranking/20230731/"
+                        }
+                    ],
+                    "finalYen": 5600000000,
+                    "finalLabel": "最終 56.0億円",
+                    "finalSources": [
+                        {
+                            "name": "MOVIE WALKER PRESS（2024年2月7日、2023年の興収10億円以上作品リスト）",
+                            "url": "https://press.moviewalker.jp/news/article/1180065/p2/"
+                        },
+                        {
+                            "name": "映画.com 週末ランキング（2024年7月16日、前作の最終興収として記載）",
+                            "url": "https://eiga.com/ranking/20240716/"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "キングダム 大将軍の帰還",
+                    "year": 2024,
+                    "kind": "実写（漫画原作のシリーズ）",
+                    "group": "live",
+                    "openingYen": 1629000000,
+                    "openingLabel": "公開3日間（2024年7月12日〜14日）16億2900万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2024年7月16日）",
+                            "url": "https://eiga.com/ranking/20240716/"
+                        }
+                    ],
+                    "finalYen": 8030000000,
+                    "finalLabel": "80億3000万円（文化通信社、一部推定）",
+                    "finalSources": [
+                        {
+                            "name": "シネマトゥデイ（2024年12月31日、2024年邦画興収ベストテン）",
+                            "url": "https://www.cinematoday.jp/news/N0146705"
+                        }
+                    ],
+                    "note": "最終値は2024年末時点の文化通信社の集計で、一部推定を含む。"
+                },
+                {
+                    "title": "名探偵コナン 100万ドルの五稜星",
+                    "year": 2024,
+                    "kind": "アニメ・公開直後にファンが集中するシリーズ物",
+                    "group": "series",
+                    "openingYen": 3352494500,
+                    "openingLabel": "公開3日間（2024年4月12日〜14日）33億5249万4500円",
+                    "openingSources": [
+                        {
+                            "name": "ORICON NEWS（2024年4月15日）",
+                            "url": "https://www.oricon.co.jp/news/2322835/full/"
+                        }
+                    ],
+                    "finalYen": 15800000000,
+                    "finalLabel": "最終 158億円",
+                    "finalSources": [
+                        {
+                            "name": "ORICON NEWS（2026年7月29日、シリーズ歴代興収として記載）",
+                            "url": "https://www.oricon.co.jp/news/2470775/full/"
+                        },
+                        {
+                            "name": "MOVIE WALKER PRESS（2025年4月22日、前作の最終興収として記載）",
+                            "url": "https://press.moviewalker.jp/news/article/1260361/"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "名探偵コナン 隻眼の残像",
+                    "year": 2025,
+                    "kind": "アニメ・公開直後にファンが集中するシリーズ物",
+                    "group": "series",
+                    "openingYen": 3438626700,
+                    "openingLabel": "公開3日間（2025年4月18日〜20日）34億3862万6700円",
+                    "openingSources": [
+                        {
+                            "name": "アニメハック（2025年4月21日）",
+                            "url": "https://anime.eiga.com/news/123700/"
+                        },
+                        {
+                            "name": "MOVIE WALKER PRESS（2025年4月22日）",
+                            "url": "https://press.moviewalker.jp/news/article/1260361/"
+                        }
+                    ],
+                    "finalYen": 14740000000,
+                    "finalLabel": "最終 147.4億円",
+                    "finalSources": [
+                        {
+                            "name": "ORICON NEWS（2026年7月29日、シリーズ歴代興収として記載）",
+                            "url": "https://www.oricon.co.jp/news/2470775/full/"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "劇場版「鬼滅の刃」無限城編 第一章 猗窩座再来",
+                    "year": 2025,
+                    "kind": "アニメ・公開直後にファンが集中するシリーズ物",
+                    "group": "series",
+                    "openingYen": 5524298500,
+                    "openingLabel": "公開3日間（2025年7月18日〜20日）55億2429万8500円",
+                    "openingSources": [
+                        {
+                            "name": "ORICON NEWS（2025年7月22日）",
+                            "url": "https://www.oricon.co.jp/news/2396949/full/"
+                        }
+                    ],
+                    "finalYen": 40200190000,
+                    "finalLabel": "終映時（公開266日間、2026年4月9日まで）402億1万9000円",
+                    "finalSources": [
+                        {
+                            "name": "アニメハック（2026年4月10日）",
+                            "url": "https://anime.eiga.com/news/126277/"
+                        }
+                    ],
+                    "note": ""
+                }
+            ],
+            "excluded": [
+                {
+                    "category": "参考・伸び方が違うため除外",
+                    "title": "劇場版「鬼滅の刃」無限列車編",
+                    "reason": "口コミで何か月も伸び、再上映も重ねた作品で、VIVANTとは伸び方が違う（公開3日間46.2億円→最終407.5億円、8.81倍）。",
+                    "sources": [
+                        {
+                            "name": "GIGAZINE（2020年10月19日）",
+                            "url": "https://gigazine.net/news/20201019-kimetsu/"
+                        },
+                        {
+                            "name": "ORICON NEWS（2026年4月10日、前作の最終興収として記載）",
+                            "url": "https://www.oricon.co.jp/news/2448124/full/"
+                        }
+                    ]
+                },
+                {
+                    "category": "参考・伸び方が違うため除外",
+                    "title": "君の名は。",
+                    "reason": "口コミで何か月も伸びたオリジナルアニメで、伸び方が違う（公開3日間12.8億円→250.3億円、19.55倍）。",
+                    "sources": [
+                        {
+                            "name": "映画.com（2016年9月5日）",
+                            "url": "https://eiga.com/news/20160905/19/"
+                        },
+                        {
+                            "name": "映画.com（2019年7月22日、比較対象として記載）",
+                            "url": "https://eiga.com/news/20190722/8/"
+                        }
+                    ]
+                },
+                {
+                    "category": "参考・伸び方が違うため除外",
+                    "title": "アナと雪の女王",
+                    "reason": "口コミで何か月も伸びた作品で、伸び方が違う（公開3日間9.9億円→255.0億円、25.85倍）。",
+                    "sources": [
+                        {
+                            "name": "映画.com（2014年3月18日）",
+                            "url": "https://eiga.com/news/20140318/13/"
+                        },
+                        {
+                            "name": "映画.com コラム「細野真宏の試写室日記」第74回",
+                            "url": "https://eiga.com/extra/hosono/74/"
+                        }
+                    ]
+                },
+                {
+                    "category": "参考・伸び方が違うため除外",
+                    "title": "すずめの戸締まり",
+                    "reason": "198日間の長期上映で伸びたオリジナルアニメで、実写・ドラマ映画化でもファン集中型のシリーズ物でもない（公開3日間18.8億円→147.9億円、7.85倍）。",
+                    "sources": [
+                        {
+                            "name": "映画.com（2022年11月15日）",
+                            "url": "https://eiga.com/news/20221115/13/"
+                        },
+                        {
+                            "name": "アニメハック（2023年5月30日）",
+                            "url": "https://anime.eiga.com/news/column/eiga_ranking/118762/"
+                        }
+                    ]
+                },
+                {
+                    "category": "公開3日間の値がそろわないため除外",
+                    "title": "ONE PIECE FILM RED",
+                    "reason": "土曜公開で、報道で確認できたのは公開2日間の値だけ。"
+                },
+                {
+                    "category": "公開3日間の値がそろわないため除外",
+                    "title": "THE FIRST SLAM DUNK",
+                    "reason": "土曜公開で、報道で確認できたのは公開2日間の値だけ。"
+                },
+                {
+                    "category": "公開3日間の値がそろわないため除外",
+                    "title": "沈黙のパレード（ガリレオ）",
+                    "reason": "報道で確認できたのは土日2日間（4億700万円）と祝日を含む4日間（6億9600万円）の値だけ。",
+                    "sources": [
+                        {
+                            "name": "映画.com 週末ランキング（2022年9月20日）",
+                            "url": "https://eiga.com/ranking/20220920/"
+                        }
+                    ]
+                },
+                {
+                    "category": "公開3日間の値がそろわないため除外",
+                    "title": "劇場版TOKYO MER～走る緊急救命室～（2023年の1作目）",
+                    "reason": "最終45.3億円は確認できたが、公開3日間の値は報道で確認できなかった。"
+                },
+                {
+                    "category": "公開3日間の値がそろわないため除外",
+                    "title": "踊る大捜査線、HEROの劇場版",
+                    "reason": "今回の調べでは、公開3日間（金〜日）の値と最終興収の両方を報道で確認できなかった。"
+                },
+                {
+                    "category": "最終興収を確認できないため除外",
+                    "title": "室井慎次 敗れざる者／生き続ける者",
+                    "reason": "公開3日間（3億6100万円／3億7700万円）は確認できたが、最終興収の報道を確認できなかった。",
+                    "sources": [
+                        {
+                            "name": "MOVIE WALKER PRESS（2024年11月18日）",
+                            "url": "https://press.moviewalker.jp/news/article/1228266/"
+                        }
+                    ]
+                },
+                {
+                    "category": "最終興収を確認できないため除外",
+                    "title": "劇場版 緊急取調室 THE FINAL、映画ラストマン -FIRST LOVE-",
+                    "reason": "2025年12月公開で、最終興収はまだ出ていない。"
+                },
+                {
+                    "category": "最終興収を確認できないため除外",
+                    "title": "トップガン マーヴェリック",
+                    "reason": "公開3日間（11億5756万4620円）は確認できたが、最終興収の報道を確認できなかった。洋画でもある。"
+                },
+                {
+                    "category": "最終興収を確認できないため除外",
+                    "title": "国宝",
+                    "reason": "最終興収の報道を確認できなかった（2026年2月15日時点で200億円突破・公開中まで）。口コミで長く伸びた作品でもある。"
+                }
+            ]
+        }
+    ]
+}

@@ -271,6 +271,13 @@ function rankingChip(movie) {
     return `<span class="news-trigger-btn series-ranking-chip" title="歴代ランキング">${escapeHtml(String(movie.rankingPosition))}</span>`;
 }
 
+// ExportStaticSite::forecastBadgeHtml と同じ印。予想（試算）がある公開中作品だけ。作品ページの予想欄へ飛ぶ。
+function forecastChip(movie) {
+    const href = movie.forecastBadge?.href;
+    if (!href || !href.startsWith('/movies/')) return '';
+    return `<a class="news-trigger-btn forecast-chip" href="${escapeHtml(href)}">${escapeHtml(movie.forecastBadge.label || '予想あり')}</a>`;
+}
+
 function isSeriesPage() {
     return document.body?.dataset?.page === 'series';
 }
@@ -432,7 +439,7 @@ function movieFromPageLink(link) {
 document.addEventListener('click', (event) => {
     const target = clickedElement(event);
     const link = target?.closest?.('#app a[href^="/movies/"]');
-    if (!link || link.closest('.now-hero, .now-card, .now-waiting-row')) return;
+    if (!link || link.closest('.now-hero, .now-card, .now-waiting-row, .forecast-chip')) return;
     event.preventDefault();
     event.stopPropagation();
     const movie = movieFromPageLink(link);
@@ -440,7 +447,7 @@ document.addEventListener('click', (event) => {
 }, true);
 
 function titleLine(movie) {
-    return `<div class="title-line">${movieTitleHtml(movie)}${newsButton(movie)}${rankingChip(movie)}</div>`;
+    return `<div class="title-line">${movieTitleHtml(movie)}${newsButton(movie)}${rankingChip(movie)}${forecastChip(movie)}</div>`;
 }
 
 function documentTitle() {

@@ -1,0 +1,209 @@
+{
+    "about": "公開中の作品の最終興行収入の予想（試算）の材料。手で管理する。公式の数字ではない。計算は app/Services/BoxOffice/OpeningForecast.php。showUntil（日本時間でその日まで）を過ぎると作品ページの欄と /japan/ の印は自動で出なくなる。",
+    "forecasts": [
+        {
+            "movieId": "jp-tmdb-1653140",
+            "title": "VIVANT",
+            "showUntil": "2027-03-31",
+            "latest": {
+                "periodDays": 3,
+                "periodLabel": "公開3日間（2026年12月4日〜6日）",
+                "amountYen": 5811000000,
+                "amountLabel": "58億1100万円",
+                "audienceLabel": "動員358万8000人",
+                "announcedOn": "2026-12-07",
+                "announcedBy": "東宝",
+                "note": "東宝発表は「興収58億円突破」。端数まで載せた報道の値を使う。2026年12月13日時点で100億円突破などの新しい公式発表は見つかっていない。",
+                "sources": [
+                    {
+                        "name": "朝日新聞",
+                        "url": "https://www.asahi.com/articles/ASVD43PX8VD4UCVL03WM.html"
+                    },
+                    {
+                        "name": "スポニチアネックス（2026年12月8日）",
+                        "url": "https://www.sponichi.co.jp/entertainment/news/2026/12/08/kiji/20261207s00041000346000c.html"
+                    },
+                    {
+                        "name": "MOVIE WALKER PRESS（2026年12月8日）",
+                        "url": "https://press.moviewalker.jp/news/article/1464907/"
+                    }
+                ]
+            },
+            "comparables": [
+                {
+                    "title": "劇場版「鬼滅の刃」無限列車編",
+                    "year": 2020,
+                    "openingYen": 4623117450,
+                    "openingLabel": "公開3日間（2020年10月16日〜18日）46億2311万7450円",
+                    "openingSources": [
+                        {
+                            "name": "GIGAZINE（2020年10月19日）",
+                            "url": "https://gigazine.net/news/20201019-kimetsu/"
+                        }
+                    ],
+                    "finalYen": 40750000000,
+                    "finalLabel": "最終 407.5億円",
+                    "finalSources": [
+                        {
+                            "name": "ORICON NEWS（2026年4月10日、前作の最終興収として記載）",
+                            "url": "https://www.oricon.co.jp/news/2448124/full/"
+                        }
+                    ],
+                    "note": "最終値は2021年以降の再上映分を含む。"
+                },
+                {
+                    "title": "劇場版「鬼滅の刃」無限城編 第一章 猗窩座再来",
+                    "year": 2025,
+                    "openingYen": 5524298500,
+                    "openingLabel": "公開3日間（2025年7月18日〜20日）55億2429万8500円",
+                    "openingSources": [
+                        {
+                            "name": "ORICON NEWS（2025年7月22日）",
+                            "url": "https://www.oricon.co.jp/news/2396949/full/"
+                        }
+                    ],
+                    "finalYen": 40200190000,
+                    "finalLabel": "終映時（公開266日間、2026年4月9日まで）402億1万9000円",
+                    "finalSources": [
+                        {
+                            "name": "アニメハック（2026年4月10日）",
+                            "url": "https://anime.eiga.com/news/126277/"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "君の名は。",
+                    "year": 2016,
+                    "openingYen": 1280000000,
+                    "openingLabel": "公開3日間（2016年8月26日〜28日）12億8000万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com（2016年9月5日）",
+                            "url": "https://eiga.com/news/20160905/19/"
+                        }
+                    ],
+                    "finalYen": 25030000000,
+                    "finalLabel": "最終 250.3億円",
+                    "finalSources": [
+                        {
+                            "name": "映画.com（2019年7月22日、比較対象として記載）",
+                            "url": "https://eiga.com/news/20190722/8/"
+                        }
+                    ],
+                    "note": "/japan/ の金額（Wikipedia、再上映分を含む）とは少し違う。"
+                },
+                {
+                    "title": "すずめの戸締まり",
+                    "year": 2022,
+                    "openingYen": 1884000000,
+                    "openingLabel": "公開3日間（2022年11月11日〜13日）18億8400万円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com（2022年11月15日）",
+                            "url": "https://eiga.com/news/20221115/13/"
+                        }
+                    ],
+                    "finalYen": 14790000000,
+                    "finalLabel": "終映時（公開198日間、2023年5月27日終映）147億9000万円",
+                    "finalSources": [
+                        {
+                            "name": "アニメハック（2023年5月30日）",
+                            "url": "https://anime.eiga.com/news/column/eiga_ranking/118762/"
+                        }
+                    ],
+                    "note": "公開3日間の値は11月7日のIMAX先行上映分を含む（報道の記載どおり）。"
+                },
+                {
+                    "title": "アナと雪の女王",
+                    "year": 2014,
+                    "openingYen": 986405300,
+                    "openingLabel": "公開3日間（2014年3月14日〜16日）9億8640万5300円",
+                    "openingSources": [
+                        {
+                            "name": "映画.com（2014年3月18日）",
+                            "url": "https://eiga.com/news/20140318/13/"
+                        }
+                    ],
+                    "finalYen": 25500000000,
+                    "finalLabel": "最終 255.0億円",
+                    "finalSources": [
+                        {
+                            "name": "映画.com コラム「細野真宏の試写室日記」第74回",
+                            "url": "https://eiga.com/extra/hosono/74/"
+                        }
+                    ],
+                    "note": "最終値は映画.comのコラム内の記載。"
+                },
+                {
+                    "title": "名探偵コナン 100万ドルの五稜星",
+                    "year": 2024,
+                    "openingYen": 3352494500,
+                    "openingLabel": "公開3日間（2024年4月12日〜14日）33億5249万4500円",
+                    "openingSources": [
+                        {
+                            "name": "ORICON NEWS（2024年4月15日）",
+                            "url": "https://www.oricon.co.jp/news/2322835/full/"
+                        }
+                    ],
+                    "finalYen": 15800000000,
+                    "finalLabel": "最終 158億円",
+                    "finalSources": [
+                        {
+                            "name": "ORICON NEWS（2026年7月29日、シリーズ歴代興収として記載）",
+                            "url": "https://www.oricon.co.jp/news/2470775/full/"
+                        },
+                        {
+                            "name": "MOVIE WALKER PRESS（2025年4月22日、前作の最終興収として記載）",
+                            "url": "https://press.moviewalker.jp/news/article/1260361/"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "名探偵コナン 隻眼の残像",
+                    "year": 2025,
+                    "openingYen": 3438626700,
+                    "openingLabel": "公開3日間（2025年4月18日〜20日）34億3862万6700円",
+                    "openingSources": [
+                        {
+                            "name": "アニメハック（2025年4月21日）",
+                            "url": "https://anime.eiga.com/news/123700/"
+                        },
+                        {
+                            "name": "MOVIE WALKER PRESS（2025年4月22日）",
+                            "url": "https://press.moviewalker.jp/news/article/1260361/"
+                        }
+                    ],
+                    "finalYen": 14740000000,
+                    "finalLabel": "最終 147.4億円",
+                    "finalSources": [
+                        {
+                            "name": "ORICON NEWS（2026年7月29日、シリーズ歴代興収として記載）",
+                            "url": "https://www.oricon.co.jp/news/2470775/full/"
+                        }
+                    ],
+                    "note": ""
+                }
+            ],
+            "excluded": [
+                {
+                    "title": "ONE PIECE FILM RED",
+                    "reason": "土曜公開で、報道で確認できたのは公開2日間（2022年8月6日〜7日）の値だけ。3日間の基準にそろわないため除外。"
+                },
+                {
+                    "title": "THE FIRST SLAM DUNK",
+                    "reason": "土曜公開で、報道で確認できたのは公開2日間（2022年12月3日〜4日）の値だけ。3日間の基準にそろわないため除外。"
+                },
+                {
+                    "title": "トップガン マーヴェリック",
+                    "reason": "公開3日間（11億5756万4620円）は報道で確認できたが、最終興収の報道を確認できなかった（2023年3月12日時点の累計136.5億円・再上映中まで）。そのため除外。"
+                },
+                {
+                    "title": "国宝",
+                    "reason": "最終興収の報道を確認できなかった（2026年2月15日時点で200億円突破・公開中まで）。そのため除外。"
+                }
+            ]
+        }
+    ]
+}

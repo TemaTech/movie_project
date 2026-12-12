@@ -548,3 +548,17 @@ body.content-page { padding-bottom: 40px; }
     .series-table { font-size: .85rem; }
     .series-table th, .series-table td { padding: 8px 6px; }
 }
+/* 公開中作品の最終興行収入の予想（試算）。ExportStaticSite::movieForecastHtml / forecastBadgeHtml */
+.news-trigger-btn.forecast-chip { text-decoration: none; white-space: nowrap; }
+.ranking-static-forecast { font-size: .8rem; color: var(--accent-blue); white-space: nowrap; }
+.movie-forecast { margin-top: 20px; }
+.movie-forecast-disclaimer { margin-bottom: 10px !important; }
+.movie-forecast-table { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: .9rem; color: var(--text-secondary); }
+.movie-forecast-table th,
+.movie-forecast-table td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); vertical-align: top; }
+.movie-forecast-table a,
+.movie-forecast a { color: var(--accent-blue); }
+.movie-forecast-method { font-size: .85rem; margin-bottom: 10px !important; }
+.movie-forecast-details { font-size: .85rem; color: var(--text-secondary); margin-bottom: 8px; }
+.movie-forecast-details summary { cursor: pointer; margin-bottom: 8px; }
+.movie-forecast-excluded { padding-left: 1.2rem; margin: 4px 0 0; line-height: 1.7; }

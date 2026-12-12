@@ -1,0 +1,174 @@
+<?php
+
+namespace Tests\Unit\BoxOffice;
+
+use App\Services\BoxOffice\OpeningForecast;
+use Carbon\CarbonImmutable;
+use Tests\TestCase;
+
+class OpeningForecastTest extends TestCase
+{
+    public function test_quantile_uses_linear_interpolation(): void
+    {
+        $sorted = [1.0, 2.0, 3.0, 4.0, 5.0];
+        $this->assertEqualsWithDelta(2.0, OpeningForecast::quantile($sorted, 0.25), 1e-9);
+        $this->assertEqualsWithDelta(3.0, OpeningForecast::quantile($sorted, 0.5), 1e-9);
+        $this->assertEqualsWithDelta(4.0, OpeningForecast::quantile($sorted, 0.75), 1e-9);
+        $this->assertEqualsWithDelta(2.5, OpeningForecast::quantile([1.0, 2.0, 3.0, 4.0], 0.5), 1e-9);
+        $this->assertEqualsWithDelta(1.75, OpeningForecast::quantile([1.0, 2.0, 3.0, 4.0], 0.25), 1e-9);
+    }
+
+    public function test_compute_multiplies_opening_by_low_mid_high_multipliers(): void
+    {
+        $forecast = OpeningForecast::compute($this->config(), $this->ranking(), $this->today());
+
+        $this->assertNotNull($forecast);
+        // 倍率 2, 4, 6, 8, 10 → 下位25%点=4、中央値=6、上位25%点=8
+        $this->assertEqualsWithDelta(4.0, $forecast['scenarios']['low']['multiplier'], 1e-9);
+        $this->assertEqualsWithDelta(6.0, $forecast['scenarios']['mid']['multiplier'], 1e-9);
+        $this->assertEqualsWithDelta(8.0, $forecast['scenarios']['high']['multiplier'], 1e-9);
+        $this->assertSame(4_000_000_000, $forecast['scenarios']['low']['amountYen']);
+        $this->assertSame(6_000_000_000, $forecast['scenarios']['mid']['amountYen']);
+        $this->assertSame(8_000_000_000, $forecast['scenarios']['high']['amountYen']);
+        $this->assertCount(5, $forecast['comparables']);
+    }
+
+    public function test_rank_counts_only_other_movies_above_the_amount(): void
+    {
+        $forecast = OpeningForecast::compute($this->config(), $this->ranking(), $this->today());
+
+        // 他作品: 90億, 70億, 50億, 30億（対象作品自身の10億は数えない）
+        $this->assertSame(4, $forecast['scenarios']['low']['rank']);   // 40億 → 90,70,50 の下
+        $this->assertSame(3, $forecast['scenarios']['mid']['rank']);   // 60億 → 90,70 の下
+        $this->assertSame(2, $forecast['scenarios']['high']['rank']);  // 80億 → 90 の下
+    }
+
+    public function test_rank_for_ties_share_the_position_and_excludes_self(): void
+    {
+        $ranking = $this->ranking();
+        $this->assertSame(2, OpeningForecast::rankFor(7_000_000_000, $ranking, 'jp-target'));
+        $this->assertSame(1, OpeningForecast::rankFor(10_000_000_000, $ranking, 'jp-target'));
+        $this->assertSame(5, OpeningForecast::rankFor(1, $ranking, 'jp-target'));
+        $this->assertSame(6, OpeningForecast::rankFor(1, $ranking));
+    }
+
+    public function test_expired_config_is_not_shown(): void
+    {
+        $config = $this->config();
+        $config['showUntil'] = '2026-12-12';
+
+        $this->assertNull(OpeningForecast::compute($config, $this->ranking(), CarbonImmutable::parse('2026-12-13 00:00:01', 'Asia/Tokyo')));
+        $this->assertNotNull(OpeningForecast::compute($config, $this->ranking(), CarbonImmutable::parse('2026-12-12 23:59:59', 'Asia/Tokyo')));
+    }
+
+    public function test_missing_or_invalid_until_date_is_not_shown(): void
+    {
+        $config = $this->config();
+        unset($config['showUntil']);
+        $this->assertNull(OpeningForecast::compute($config, $this->ranking(), $this->today()));
+
+        $config['showUntil'] = 'そのうち';
+        $this->assertNull(OpeningForecast::compute($config, $this->ranking(), $this->today()));
+    }
+
+    public function test_base_must_be_a_three_day_value(): void
+    {
+        $config = $this->config();
+        $config['latest']['periodDays'] = 10;
+
+        $this->assertNull(OpeningForecast::compute($config, $this->ranking(), $this->today()));
+    }
+
+    public function test_too_few_usable_comparables_is_not_shown(): void
+    {
+        $config = $this->config();
+        $config['comparables'] = array_slice($config['comparables'], 0, 2);
+        $config['comparables'][] = ['title' => '最終値なし', 'openingYen' => 1_000_000_000];
+
+        $this->assertNull(OpeningForecast::compute($config, $this->ranking(), $this->today()));
+    }
+
+    public function test_load_returns_empty_when_file_is_missing_or_broken(): void
+    {
+        $dir = sys_get_temp_dir().'/opening-forecast-test-'.bin2hex(random_bytes(4));
+        mkdir($dir);
+        try {
+            $this->assertSame([], OpeningForecast::load($dir.'/missing.json'));
+
+            file_put_contents($dir.'/broken.json', '{"forecasts": [');
+            $this->assertSame([], OpeningForecast::load($dir.'/broken.json'));
+
+            file_put_contents($dir.'/wrong.json', '"just a string"');
+            $this->assertSame([], OpeningForecast::load($dir.'/wrong.json'));
+
+            file_put_contents($dir.'/ok.json', json_encode(['forecasts' => [$this->config(), 'junk', ['movieId' => '']]]));
+            $this->assertSame(['jp-target'], array_keys(OpeningForecast::load($dir.'/ok.json')));
+        } finally {
+            array_map('unlink', glob($dir.'/*') ?: []);
+            rmdir($dir);
+        }
+    }
+
+    public function test_repository_config_is_valid_and_lists_sources(): void
+    {
+        $configs = OpeningForecast::load();
+        $this->assertArrayHasKey('jp-tmdb-1653140', $configs);
+        $vivant = $configs['jp-tmdb-1653140'];
+        $this->assertSame(3, $vivant['latest']['periodDays']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', $vivant['showUntil']);
+        $this->assertNotEmpty($vivant['latest']['sources']);
+        foreach ($vivant['comparables'] as $row) {
+            $this->assertNotEmpty($row['openingSources'], $row['title']);
+            $this->assertNotEmpty($row['finalSources'], $row['title']);
+            foreach (array_merge($row['openingSources'], $row['finalSources']) as $source) {
+                $this->assertStringStartsWith('https://', $source['url']);
+            }
+        }
+        $this->assertGreaterThanOrEqual(OpeningForecast::MIN_COMPARABLES, count($vivant['comparables']));
+    }
+
+    private function today(): CarbonImmutable
+    {
+        return CarbonImmutable::parse('2026-12-13 12:00', 'Asia/Tokyo');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function config(): array
+    {
+        $comparables = [];
+        foreach ([10, 2, 6, 4, 8] as $i => $multiplier) {
+            $comparables[] = [
+                'title' => '過去作'.$i,
+                'openingYen' => 1_000_000_000,
+                'finalYen' => 1_000_000_000 * $multiplier,
+                'openingSources' => [['name' => 'x', 'url' => 'https://example.com/o']],
+                'finalSources' => [['name' => 'x', 'url' => 'https://example.com/f']],
+            ];
+        }
+
+        return [
+            'movieId' => 'jp-target',
+            'title' => 'テスト作品',
+            'showUntil' => '2027-03-31',
+            'latest' => ['periodDays' => 3, 'amountYen' => 1_000_000_000, 'announcedOn' => '2026-12-07'],
+            'comparables' => $comparables,
+            'excluded' => [['title' => '除外作', 'reason' => '2日間の値しかない']],
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function ranking(): array
+    {
+        return [
+            ['id' => 'jp-a', 'boxOffice' => 9_000_000_000],
+            ['id' => 'jp-b', 'boxOffice' => 7_000_000_000],
+            ['id' => 'jp-c', 'boxOffice' => 5_000_000_000],
+            ['id' => 'jp-d', 'boxOffice' => 3_000_000_000],
+            ['id' => 'jp-target', 'boxOffice' => 1_000_000_000],
+        ];
+    }
+}

@@ -36,7 +36,7 @@ class OpeningForecastExportTest extends TestCase
         $this->attach($command, $japan, $this->writeConfig('2027-03-31'));
 
         $target = $japan[2];
-        $this->assertSame(['label' => '公開中・予想あり', 'href' => '/movies/jp-target/#forecast'], $target['forecastBadge']);
+        $this->assertSame(['label' => '予想あり', 'href' => '/movies/jp-target/#forecast'], $target['forecastBadge']);
         $this->assertArrayNotHasKey('forecastBadge', $japan[0]);
         // ランキング本体の順位と金額は変えない
         $this->assertSame(3, $target['rank']);
@@ -45,24 +45,27 @@ class OpeningForecastExportTest extends TestCase
 
         $html = $this->moviePageHtml($command, $target);
         $this->assertStringContainsString('<section class="movie-section movie-forecast" id="forecast"', $html);
-        $this->assertStringContainsString('最終興行収入の目安（試算）', $html);
-        $this->assertStringContainsString('公式の数字ではありません', $html);
-        $this->assertStringContainsString('テスト用の比較作品の伸び方（比べた作品数は5本）', $html);
-        $this->assertStringContainsString('実写（3本）は2.00〜6.00倍（中央値4.00倍）', $html);
-        $this->assertStringContainsString('シリーズ（2本）は8.00〜10.00倍（中央値9.00倍）', $html);
-        $this->assertStringContainsString('<td>ドラマ映画化</td>', $html);
-        $this->assertStringContainsString('参考・伸び方が違うため除外:', $html);
+        // 見えている部分: 見出し・結論の1行・注記だけ。専門用語は使わない
+        $visible = $this->visibleForecast($html);
+        $this->assertStringContainsString('<h2 id="forecast-heading">最終興行収入はどこまで伸びる？（ムビランの予想）</h2>', $visible);
+        // 倍率 2,4,6,8,10 → 低め40億（3位）・高め80億（2位）。他作品は90億と50億
+        $this->assertStringContainsString('<p class="movie-forecast-headline">約40〜80億円の見込み。日本歴代2〜3位くらい</p>', $visible);
+        $this->assertStringContainsString('※過去のヒット作の伸び方をもとにした試算で、公式の数字ではありません', $visible);
+        foreach (['倍率', '分位', '中央値', '%点', '<table'] as $jargon) {
+            $this->assertStringNotContainsString($jargon, $visible, $jargon);
+        }
+        // 計算方法と出典は畳む
+        $details = $this->forecastDetails($html);
+        $this->assertStringStartsWith('<details class="movie-forecast-details"><summary>計算方法と出典</summary>', $details);
+        $this->assertStringContainsString('似た過去作5本（テスト用の比較作品）', $details);
+        $this->assertStringContainsString('低め 約40.0億円（4.00倍・3位）、中央 約60.0億円（6.00倍・2位）、高め 約80.0億円（8.00倍・2位）', $details);
+        $this->assertStringContainsString('下位25%点・中央値・上位25%点', $details);
+        $this->assertStringContainsString('実写 3本: 2.00〜6.00倍、シリーズ 2本: 8.00〜10.00倍', $details);
+        $this->assertStringContainsString('ランキング本体の順位と金額は公表値のままです', $details);
+        $this->assertStringContainsString('参考・伸び方が違うため除外: ', $details);
         $this->assertStringNotContainsString('歴代1位も', $html);
-        $this->assertStringContainsString('下位25%点', $html);
-        $this->assertStringContainsString('中央値', $html);
-        $this->assertStringContainsString('上位25%点', $html);
-        // 倍率 2,4,6,8,10 → 40億・60億・80億。他作品は90億と50億
-        $this->assertStringContainsString('<td>約40.0億円</td><td>日本歴代3位</td>', $html);
-        $this->assertStringContainsString('<td>約60.0億円</td><td>日本歴代2位</td>', $html);
-        $this->assertStringContainsString('<td>約80.0億円</td><td>日本歴代2位</td>', $html);
-        $this->assertStringContainsString('href="https://example.com/latest"', $html);
-        $this->assertStringContainsString('2日間の値しかない', $html);
-        $this->assertStringContainsString('2027年3月31日まで表示', $html);
+        $this->assertStringContainsString('href="https://example.com/latest"', $details);
+        $this->assertStringContainsString('2027年3月31日まで表示', $details);
         // 他の作品のページには出ない
         $this->assertStringNotContainsString('movie-forecast', $this->moviePageHtml($command, $japan[0]));
     }
@@ -105,7 +108,7 @@ class OpeningForecastExportTest extends TestCase
         $html = $this->rankingStaticHtml($command, $japan);
         $this->assertSame(1, substr_count($html, 'class="ranking-static-forecast"'));
         $this->assertStringContainsString(
-            '<a href="/movies/jp-target/">対象作品</a>  <a class="ranking-static-forecast" href="/movies/jp-target/#forecast">公開中・予想あり</a><span class="ranking-static-revenue">10.0億円</span>',
+            '<a href="/movies/jp-target/">対象作品</a>  <a class="ranking-static-forecast" href="/movies/jp-target/#forecast">予想あり</a><span class="ranking-static-revenue">10.0億円</span>',
             $html
         );
         $this->assertStringContainsString('<span class="ranking-static-rank">3</span>', $html);
@@ -127,16 +130,22 @@ class OpeningForecastExportTest extends TestCase
         $this->assertStringContainsString('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart"', $html);
         $this->assertStringContainsString('<title id="trend-jp-target-title">', $html);
         $this->assertStringContainsString('<desc id="trend-jp-target-desc">', $html);
-        $this->assertStringContainsString('点線と帯はムビランの予想・試算で、公式の数字ではありません。', $html);
-        $this->assertStringContainsString('href="https://example.com/day1"', $html);
-        // 自動の値（記録した履歴）は公式と分けて描く
-        $this->assertStringContainsString('自動で記録した値（Wikipedia）', $html);
-        $this->assertStringContainsString('12月15日に記録した15.0億円', $html);
-        // グラフは予想欄の中（見出しのあと、表の前）
+        // 凡例は「実績」「予想」の2つ。説明・出典は畳んだ中だけ
+        $visible = $this->visibleForecast($html);
+        $this->assertStringContainsString('<li><span class="movie-trend-key is-actual"></span>実績</li><li><span class="movie-trend-key is-forecast"></span>予想</li></ul>', $visible);
+        $this->assertStringNotContainsString('figcaption', $visible);
+        $this->assertStringNotContainsString('href=', $visible);
+        $details = $this->forecastDetails($html);
+        $this->assertStringContainsString('href="https://example.com/day1"', $details);
+        // 自動の値（記録した履歴）は白抜きの点。説明は畳んだ中
+        $this->assertStringContainsString('白抜きの点: ', $details);
+        $this->assertStringContainsString('12月15日に15.0億円', $details);
+        // グラフは予想欄の中（結論の1行のあと、注記の前）
         $section = strpos($html, 'id="forecast"');
+        $headline = strpos($html, 'movie-forecast-headline');
         $figure = strpos($html, '<figure class="movie-trend"');
-        $table = strpos($html, '<table class="movie-forecast-table">');
-        $this->assertTrue($section < $figure && $figure < $table);
+        $note = strpos($html, 'movie-forecast-note');
+        $this->assertTrue($section < $headline && $headline < $figure && $figure < $note);
         // ランキング本体は変えない・他作品には出ない
         $this->assertSame(1_000_000_000, $japan[2]['boxOffice']);
         $this->assertSame(3, $japan[2]['rank']);
@@ -155,7 +164,7 @@ class OpeningForecastExportTest extends TestCase
         $html = $this->moviePageHtml($command, $japan[2]);
         $this->assertStringContainsString('id="forecast"', $html);
         $this->assertStringNotContainsString('movie-trend', $html);
-        $this->assertSame(['label' => '公開中・予想あり', 'href' => '/movies/jp-target/#forecast'], $japan[2]['forecastBadge']);
+        $this->assertSame(['label' => '予想あり', 'href' => '/movies/jp-target/#forecast'], $japan[2]['forecastBadge']);
     }
 
     public function test_trend_chart_disappears_after_show_until(): void
@@ -311,5 +320,26 @@ class OpeningForecastExportTest extends TestCase
                 ],
             ]));
         }
+    }
+
+    /** 予想欄のうち、畳んでいない（最初から見えている）部分。 */
+    private function visibleForecast(string $html): string
+    {
+        $start = strpos($html, '<section class="movie-section movie-forecast"');
+        $this->assertNotFalse($start);
+        $end = strpos($html, '<details class="movie-forecast-details">', $start);
+        $this->assertNotFalse($end);
+
+        return substr($html, $start, $end - $start);
+    }
+
+    /** 予想欄の「計算方法と出典」（畳んだ部分）。 */
+    private function forecastDetails(string $html): string
+    {
+        $start = strpos($html, '<details class="movie-forecast-details">');
+        $this->assertNotFalse($start);
+        $end = strpos($html, '</details>', $start);
+
+        return substr($html, $start, $end - $start + strlen('</details>'));
     }
 }

@@ -6,15 +6,16 @@ use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /**
- * 公開中の作品ページに出す「興行収入の推移と最終の目安（試算）」グラフ。
+ * 公開中の作品ページに出す「興行収入の実績と予想」グラフ。見えるのはグラフと凡例（実績・予想）だけで、
+ * 説明と出典は detailsItems() で「計算方法と出典」に畳む。
  *
  * - 横軸は公開からの日数、縦軸は累計の興行収入。
  * - 実績: data/forecasts/japan.json の trend.actuals（公式発表の節目。手で足す）を点と実線で描く。
- * - 自動の値: ビルドごとに記録している Wikipedia の掲載値（data/history）を白抜きの点で描く。
+ * - 自動の値: ビルドごとに記録している Wikipedia の掲載値（data/history）を白抜きの点で描く（凡例は「実績」にまとめる）。
  *   減った値・急に何倍にもなった値・公開前の値は捨て、前の値のまま続ける。
- * - 予想: 最新の点から OpeningForecast の低め・中央・高めまで点線で描き、低め〜高めを帯で塗る。
+ * - 予想: 最新の点から OpeningForecast の低め〜高めを帯で塗り、中央を点線で描く。
  *   途中の曲がり方は trend.curve.films（過去作の「公開◯日間で◯億円」）を平均した形を借りる。
- * - 日本歴代の近い順位の横線を、日本ランキングの現在の金額から引く。
+ * - 日本歴代の近い順位の横線（最大3本）を、日本ランキングの現在の金額から引く。
  *
  * 外部ライブラリや JS は使わず、ビルド時に SVG の文字列を作るだけ。
  * 材料がおかしいときは InvalidArgumentException を投げる（呼び出し側でグラフなしにする）。
@@ -34,11 +35,11 @@ class TrendForecastChart
 
     public const DEFAULT_FINAL_DAY = 150;
 
-    public const MAX_RANK_LINES = 4;
+    public const MAX_RANK_LINES = 3;
 
     private const W = 400;
 
-    private const H = 310;
+    private const H = 340;
 
     private const PAD_L = 50.0;
 
@@ -51,8 +52,6 @@ class TrendForecastChart
     private const BG = '#0a0a0a';
 
     private const GOLD = '#FFD700';
-
-    private const AUTO = '#7dd3fc';
 
     private const SCENARIO_LABELS = ['high' => '高め', 'mid' => '中央', 'low' => '低め'];
 
@@ -107,6 +106,7 @@ class TrendForecastChart
             min(array_column($scenarios, 'endYen')),
             max(array_column($scenarios, 'endYen')),
             (int) $start['amountYen'],
+            is_array($trend['shortTitles'] ?? null) ? $trend['shortTitles'] : [],
         );
 
         $autoSource = is_array($trend['autoSource'] ?? null) ? $trend['autoSource'] : [];
@@ -353,22 +353,26 @@ class TrendForecastChart
     }
 
     /**
-     * 低め〜高めの範囲に入る順位と、そのすぐ上・すぐ下の順位の横線。
+     * 日本歴代の順位の横線（最大 MAX_RANK_LINES 本）。低め〜高めの範囲に入る順位を先に選び、
+     * 残りをすぐ上・すぐ下の順位で埋める。作品名は shortTitles（作品ID => 短い名前）があれば使う。
      *
      * @param  list<array<string, mixed>>  $rankingMovies
+     * @param  array<string, mixed>  $shortTitles
      * @return list<array{rank: int, title: string, amountYen: int}>
      */
-    public static function rankLines(array $rankingMovies, string $movieId, int $low, int $high, int $floor): array
+    public static function rankLines(array $rankingMovies, string $movieId, int $low, int $high, int $floor, array $shortTitles = []): array
     {
         $others = [];
         foreach ($rankingMovies as $movie) {
-            if (! is_array($movie) || (string) ($movie['id'] ?? '') === $movieId) {
+            $id = is_array($movie) ? (string) ($movie['id'] ?? '') : '';
+            if (! is_array($movie) || $id === $movieId) {
                 continue;
             }
             $amount = (int) ($movie['boxOffice'] ?? 0);
             $title = trim((string) ($movie['title'] ?? ''));
             if ($amount > 0 && $title !== '') {
-                $others[] = ['title' => $title, 'amountYen' => $amount];
+                $short = is_string($shortTitles[$id] ?? null) && trim($shortTitles[$id]) !== '' ? trim($shortTitles[$id]) : self::shortTitle($title);
+                $others[] = ['title' => $short, 'amountYen' => $amount];
             }
         }
         usort($others, fn (array $a, array $b) => $b['amountYen'] <=> $a['amountYen']);
@@ -386,8 +390,13 @@ class TrendForecastChart
             }
         }
 
-        $room = self::MAX_RANK_LINES - ($above ? 1 : 0) - ($below ? 1 : 0);
-        $picked = array_merge($above ? [$above] : [], array_slice($inside, 0, max(0, $room)), $below ? [$below] : []);
+        $picked = array_slice($inside, 0, self::MAX_RANK_LINES);
+        if ($above !== null && count($picked) < self::MAX_RANK_LINES) {
+            array_unshift($picked, $above);
+        }
+        if ($below !== null && count($picked) < self::MAX_RANK_LINES) {
+            $picked[] = $below;
+        }
 
         return array_map(fn (array $row) => [
             'rank' => OpeningForecast::rankFor($row['amountYen'], $rankingMovies, $movieId),
@@ -397,107 +406,97 @@ class TrendForecastChart
     }
 
     /**
-     * 作品ページに入れる HTML（figure + 凡例 + 注意書き + 出典）。
+     * 作品ページに入れるグラフ（figure）。見えるのはグラフと「実績」「予想」の凡例だけ。
+     * 説明・出典は detailsItems() で「計算方法と出典」の中に入れる。
      *
      * @param  array<string, mixed>  $model
      */
     public static function html(array $model): string
     {
-        $summary = self::summary($model);
-        $svg = self::svg($model, $summary);
-
-        $officialSources = [];
-        foreach ($model['actuals'] as $row) {
-            $by = $row['announcedBy'] !== '' ? $row['announcedBy'].'発表、' : '';
-            $officialSources[] = '<li>'.self::e($row['label']).'（'.self::e($by).self::e(self::jpDate($row['date'])).'までの累計）: '
-                .self::links($row['sources']).'</li>';
-        }
-
-        $autoNote = '';
-        if ($model['auto'] !== []) {
-            $last = $model['auto'][array_key_last($model['auto'])];
-            $source = $model['autoSource']['url'] !== ''
-                ? '<a href="'.self::e($model['autoSource']['url']).'" target="_blank" rel="noreferrer">'.self::e($model['autoSource']['name']).'</a>'
-                : self::e($model['autoSource']['name']);
-            $autoNote = '<li>白抜きの点（最新は'.self::e(self::jpDate($last['date'])).'に記録した'.self::e(self::oku($last['amountYen'])).'）: '.$source
-                .'。公式発表ではなく、記録した日に置いているため、実際の集計日より後ろにずれることがあります。</li>';
-        }
-
-        if ($model['shape']['isImage']) {
-            $shapeNote = '<p class="movie-trend-note">途中の曲がり方は、借りられる過去作の推移が足りないため単純な曲線にしています。<strong>途中の形はイメージです。</strong></p>';
-        } else {
-            $items = '';
-            foreach ($model['shape']['films'] as $film) {
-                $steps = [];
-                foreach ($film['milestones'] as $m) {
-                    $steps[] = $m['day'].'日間 '.self::e(self::oku($m['amountYen'])).'（'.self::links($m['sources']).'）';
-                }
-                $finalDay = $film['finalDayAssumed']
-                    ? '最終'.self::e(self::oku($film['finalYen'])).'（'.$model['shape']['assumedFinalDay'].'日目に届いたと仮定）'
-                    : '最終'.self::e(self::oku($film['finalYen'])).'（公開'.$film['finalDay'].'日間）';
-                $items .= '<li>'.self::e($film['title']).': '.implode('、', $steps).'、'.$finalDay.'</li>';
-            }
-            $shapeNote = '<details class="movie-trend-details"><summary>途中の曲がり方の決め方（借りた作品'.count($model['shape']['films']).'本と出典）</summary>'
-                .'<p>比べた作品のうち「公開◯日間で◯億円」の報道を確認できた作品について、最終興収に対する累計の割合を日ごとに直線でつなぎ、平均した形を借りています。'
-                .'最新の点からその形に沿って、公開'.$model['axisDays'].'日目に最終の目安に届くように伸ばしています。最後の節目から最終興収まではだんだん緩やかになる曲線でつなぎ、終映日が分からない作品は'.$model['shape']['assumedFinalDay'].'日目に最終興収に届いたと仮定しました。曲がり方はあくまで目安です。</p>'
-                .'<ul>'.$items.'</ul></details>';
-        }
-
-        $reachedNote = '';
-        foreach ($model['scenarios'] as $key => $scenario) {
-            if ($scenario['reached']) {
-                $reachedNote .= self::SCENARIO_LABELS[$key].'（'.self::oku($scenario['finalYen']).'）、';
-            }
-        }
-        if ($reachedNote !== '') {
-            $reachedNote = '<p class="movie-trend-note">最新の累計がすでに'.self::e(rtrim($reachedNote, '、')).'の目安を超えているため、その線は最新の累計で横ばいにしています。</p>';
-        }
-
-        return '<figure class="movie-trend" aria-labelledby="trend-caption">'
-            .'<h3 class="movie-trend-heading">興行収入の推移と最終の目安（グラフ・試算）</h3>'
-            .'<div class="movie-trend-svg">'.$svg.'</div>'
+        return '<figure class="movie-trend">'
+            .'<div class="movie-trend-svg">'.self::svg($model).'</div>'
             .'<ul class="movie-trend-legend" aria-hidden="true">'
-            .'<li><span class="movie-trend-key is-actual"></span>実績（公式発表）</li>'
-            .($model['auto'] !== [] ? '<li><span class="movie-trend-key is-auto"></span>自動で記録した値（Wikipedia）</li>' : '')
-            .'<li><span class="movie-trend-key is-mid"></span>予想（中央）</li>'
-            .'<li><span class="movie-trend-key is-band"></span>低め〜高めの幅</li>'
-            .'<li><span class="movie-trend-key is-rank"></span>日本歴代の順位</li>'
+            .'<li><span class="movie-trend-key is-actual"></span>実績</li>'
+            .'<li><span class="movie-trend-key is-forecast"></span>予想</li>'
             .'</ul>'
-            .'<figcaption id="trend-caption" class="movie-trend-caption">'.self::e($summary).'</figcaption>'
-            .'<p class="movie-trend-note"><strong>点線と帯はムビランの予想・試算で、公式の数字ではありません。</strong>'
-            .'横線はこのサイトの日本ランキングの現在の金額です（この作品自身は除く）。</p>'
-            .'<p class="movie-trend-note">グラフの実績の出典:</p><ul class="movie-trend-sources">'.implode('', $officialSources).$autoNote.'</ul>'
-            .$reachedNote
-            .$shapeNote
             .'</figure>';
     }
 
     /**
-     * 代替テキスト（SVG の desc と figcaption に使う）。
+     * 「計算方法と出典」に入れるグラフの説明（短い箇条書きの li）。
+     *
+     * @param  array<string, mixed>  $model
+     */
+    public static function detailsItems(array $model): string
+    {
+        $official = [];
+        foreach ($model['actuals'] as $row) {
+            $official[] = self::e(self::shortLabel($row)).'（'.self::links($row['sources']).'）';
+        }
+        $items = '<li>グラフの実績（公式発表）: '.implode('、', $official).'</li>';
+
+        if ($model['auto'] !== []) {
+            $last = $model['auto'][array_key_last($model['auto'])];
+            $source = $model['autoSource']['url'] !== ''
+                ? '<a href="'.self::e($model['autoSource']['url']).'" target="_blank" rel="noreferrer">Wikipedia</a>'
+                : 'Wikipedia';
+            $items .= '<li>白抜きの点: '.$source.'の掲載値を自動で記録したもの（最新は'.self::e(self::jpDate($last['date'])).'に'.self::e(self::oku($last['amountYen'])).'）。公式発表ではなく、記録した日に置いています。</li>';
+        }
+
+        $s = $model['scenarios'];
+        $items .= '<li>予想の線: 最新の点から公開'.$model['axisDays'].'日目に低め約'.self::e(self::oku($s['low']['endYen']))
+            .'〜高め約'.self::e(self::oku($s['high']['endYen'])).'へ伸ばした線（真ん中の点線は中央の約'.self::e(self::oku($s['mid']['endYen'])).'）。</li>';
+
+        $reached = [];
+        foreach ($model['scenarios'] as $key => $scenario) {
+            if ($scenario['reached']) {
+                $reached[] = self::SCENARIO_LABELS[$key].'（'.self::oku($scenario['finalYen']).'）';
+            }
+        }
+        if ($reached !== []) {
+            $items .= '<li>最新の累計がすでに'.self::e(implode('・', $reached)).'の目安を超えたため、その線は横ばいにしています。</li>';
+        }
+
+        if ($model['shape']['isImage']) {
+            $items .= '<li>途中の曲がり方: 借りられる過去作の推移が足りないため、単純な曲線にしています（途中の形はイメージです）。</li>';
+        } else {
+            $films = [];
+            foreach ($model['shape']['films'] as $film) {
+                $steps = [];
+                foreach ($film['milestones'] as $m) {
+                    $steps[] = ($m['day'] === 1 ? '初日' : $m['day'].'日間').self::e(self::okuShort($m['amountYen'])).'（'.self::links($m['sources']).'）';
+                }
+                $films[] = '<li>'.self::e($film['title']).': '.implode('、', $steps).' → 最終'.self::e(self::okuShort($film['finalYen'])).'</li>';
+            }
+            $items .= '<li>途中の曲がり方: 下の'.count($model['shape']['films']).'本の「累計÷最終」の平均の形を借りました（終わった日が分からない作品は'
+                .$model['shape']['assumedFinalDay'].'日目と仮定）。<ul>'.implode('', $films).'</ul></li>';
+        }
+
+        if ($model['lines'] !== []) {
+            $items .= '<li>横線: このサイトの日本ランキングの現在の金額（この作品自身は除く）。</li>';
+        }
+
+        return $items;
+    }
+
+    /**
+     * 読み上げ用の短い説明（SVG の desc）。
      *
      * @param  array<string, mixed>  $model
      */
     public static function summary(array $model): string
     {
-        $title = $model['title'] !== '' ? '『'.$model['title'].'』の' : '';
-        $actuals = [];
-        foreach ($model['actuals'] as $row) {
-            $actuals[] = $row['day'] === 1
-                ? '初日（'.self::jpDate($row['date']).'）に'.self::oku($row['amountYen'])
-                : '公開'.$row['day'].'日間（'.self::jpDate($row['date']).'まで）で'.self::oku($row['amountYen']);
-        }
-        $text = $title.'累計興行収入の推移と最終の目安。横軸は公開からの日数、縦軸は累計の興行収入。'
-            .'公式発表の実績: '.implode('、', $actuals).'。';
+        $actuals = array_map(fn (array $row) => self::shortLabel($row), $model['actuals']);
+        $text = '実績: '.implode('、', $actuals).'。';
         if ($model['auto'] !== []) {
             $last = $model['auto'][array_key_last($model['auto'])];
-            $text .= 'Wikipedia の掲載値（自動記録）: '.self::jpDate($last['date']).'に'.self::oku($last['amountYen']).'。';
+            $text .= 'Wikipediaの掲載値: '.$last['day'].'日目に'.self::okuShort($last['amountYen']).'。';
         }
         $s = $model['scenarios'];
-        $text .= '予想（ムビランの試算で公式の数字ではない）: 公開'.$model['axisDays'].'日目に低め約'.self::oku($s['low']['endYen'])
-            .'、中央約'.self::oku($s['mid']['endYen']).'、高め約'.self::oku($s['high']['endYen']).'。';
+        $text .= '予想（試算で公式の数字ではありません）: 公開'.$model['axisDays'].'日目に約'
+            .self::roundedRange($s['low']['endYen'], $s['high']['endYen']).'億円。';
         if ($model['lines'] !== []) {
-            $lines = array_map(fn (array $l) => $l['rank'].'位『'.$l['title'].'』'.self::oku($l['amountYen']), $model['lines']);
-            $text .= '横線は日本歴代の順位: '.implode('、', $lines).'。';
+            $text .= '横線: '.implode('、', array_map(fn (array $l) => self::lineLabel($l), $model['lines'])).'。';
         }
 
         return $text;
@@ -506,9 +505,8 @@ class TrendForecastChart
     /**
      * @param  array<string, mixed>  $model
      */
-    public static function svg(array $model, ?string $summary = null): string
+    public static function svg(array $model): string
     {
-        $summary ??= self::summary($model);
         $axisDays = (int) $model['axisDays'];
         $plotW = self::W - self::PAD_L - self::PAD_R;
         $plotH = self::H - self::PAD_T - self::PAD_B;
@@ -533,22 +531,20 @@ class TrendForecastChart
             $out .= '<line x1="'.$f(self::PAD_L).'" y1="'.$f($gy).'" x2="'.$f($xRight).'" y2="'.$f($gy).'" stroke="#ffffff" stroke-opacity="'.($v === 0 ? '0.35' : '0.08').'"/>';
             $out .= '<text x="'.$f(self::PAD_L - 6).'" y="'.$f($gy + 5).'" text-anchor="end" font-size="15" fill="#a0a0a0">'.($v / 100_000_000).'億</text>';
         }
-        // 横軸の日数
-        foreach ([1, 30, 60, 90, $axisDays] as $tick) {
-            if ($tick > $axisDays || ($tick !== $axisDays && $axisDays - $tick < 15)) {
+        // 横軸（公開・◯か月）
+        foreach ([1, 30, 60, 90, 120, 150, 180] as $tick) {
+            if ($tick > $axisDays) {
                 continue;
             }
             $tx = $x($tick);
             $anchor = $tick === 1 ? 'start' : ($tick === $axisDays ? 'end' : 'middle');
-            $label = $tick === 1 ? '初日' : $tick.'日';
-            $out .= '<line x1="'.$f($tx).'" y1="'.$f($baseY).'" x2="'.$f($tx).'" y2="'.$f($baseY + 4).'" stroke="#ffffff" stroke-opacity="0.35"/>';
+            $label = $tick === 1 ? '公開' : intdiv($tick, 30).'か月';
             $out .= '<text x="'.$f($tx).'" y="'.$f($baseY + 21).'" text-anchor="'.$anchor.'" font-size="15" fill="#a0a0a0">'.$label.'</text>';
         }
-        $out .= '<text x="'.$f(self::PAD_L).'" y="18" font-size="14" fill="#a0a0a0">累計の興行収入</text>';
-        $out .= '<text x="'.$f($xRight).'" y="'.(self::H - 2).'" text-anchor="end" font-size="14" fill="#a0a0a0">公開からの日数</text>';
 
-        // 日本歴代の順位の横線（近すぎる線は重なるので省く）
+        // 日本歴代の順位の横線（近すぎる線は重なるので省く）。ラベルは線や帯に隠れないよう最後に描く
         $placed = [];
+        $rankLabels = '';
         foreach ($model['lines'] as $line) {
             $ly = $y($line['amountYen']);
             foreach ($placed as $py) {
@@ -557,29 +553,18 @@ class TrendForecastChart
                 }
             }
             $placed[] = $ly;
-            $label = $line['rank'].'位 '.mb_strimwidth($line['title'], 0, 22, '…').' '.self::oku($line['amountYen']);
             $out .= '<line x1="'.$f(self::PAD_L).'" y1="'.$f($ly).'" x2="'.$f($xRight).'" y2="'.$f($ly).'" stroke="#9ca3af" stroke-opacity="0.75" stroke-width="1"/>';
-            $out .= self::haloText(self::PAD_L + 4, $ly - 4, $label, 14, '#d1d5db', 'start');
+            $rankLabels .= self::haloText(self::PAD_L + 4, $ly - 4, self::lineLabel($line), 15, '#d1d5db', 'start');
         }
 
-        // 予想の帯と点線
+        // 予想の帯と点線（中央）
         $s = $model['scenarios'];
         if ($s['high']['points'] !== [] && $s['low']['points'] !== []) {
             $band = array_merge($s['high']['points'], array_reverse($s['low']['points']));
-            $out .= '<polygon points="'.$pts($band).'" fill="'.self::GOLD.'" fill-opacity="0.14"/>';
-            $out .= '<polyline points="'.$pts($s['high']['points']).'" fill="none" stroke="'.self::GOLD.'" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 4"/>';
-            $out .= '<polyline points="'.$pts($s['low']['points']).'" fill="none" stroke="'.self::GOLD.'" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="3 4"/>';
+            $out .= '<polygon points="'.$pts($band).'" fill="'.self::GOLD.'" fill-opacity="0.18"/>';
             $out .= '<polyline points="'.$pts($s['mid']['points']).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2" stroke-dasharray="7 5"/>';
-
-            // 右端のラベル（重ならないように上下にずらす）
-            $labels = [];
-            foreach (self::SCENARIO_LABELS as $key => $name) {
-                $labels[] = ['y' => $y($s[$key]['endYen']), 'text' => $name.' '.self::oku($s[$key]['endYen'], true), 'mid' => $key === 'mid'];
-            }
-            $labels = self::spread($labels, 17, self::PAD_T + 6, $baseY);
-            foreach ($labels as $label) {
-                $out .= '<text x="'.$f($xRight + 5).'" y="'.$f($label['y'] + 5).'" font-size="15" fill="'.self::GOLD.'"'.($label['mid'] ? ' font-weight="bold"' : ' fill-opacity="0.85"').'>'.self::e($label['text']).'</text>';
-            }
+            $range = self::roundedRange($s['low']['endYen'], $s['high']['endYen']).'億';
+            $out .= '<text x="'.$f($xRight + 5).'" y="'.$f($y($s['mid']['endYen']) + 5).'" font-size="15" font-weight="bold" fill="'.self::GOLD.'">'.self::e($range).'</text>';
         }
 
         // 実績（公式）の実線と点
@@ -591,34 +576,78 @@ class TrendForecastChart
         foreach ($model['actuals'] as $row) {
             $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amountYen'])).'" r="4.5" fill="'.self::GOLD.'"/>';
         }
-        $actualLabels = [];
-        foreach ($model['actuals'] as $row) {
-            $actualLabels[] = ['y' => $y($row['amountYen']), 'x' => $x($row['day']), 'text' => self::shortLabel($row)];
-        }
-        foreach (self::spread($actualLabels, 16, self::PAD_T + 6, $baseY - 4) as $label) {
-            $out .= self::haloText($label['x'] + 8, $label['y'] + 5, $label['text'], 15, '#ffffff', 'start');
-        }
 
-        // 自動で記録した値（白抜きの点）
+        // 自動で記録した値（白抜きの点。凡例は「実績」にまとめ、違いは「計算方法と出典」に書く）
         if ($model['auto'] !== []) {
             $lastActual = $model['actuals'][array_key_last($model['actuals'])];
             $autoPts = array_merge([[$lastActual['day'], $lastActual['amountYen']]], array_map(fn (array $r) => [$r['day'], $r['amountYen']], $model['auto']));
-            $out .= '<polyline points="'.$pts($autoPts).'" fill="none" stroke="'.self::AUTO.'" stroke-width="1.5" stroke-opacity="0.8"/>';
+            $out .= '<polyline points="'.$pts($autoPts).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2" stroke-opacity="0.8"/>';
             foreach ($model['auto'] as $row) {
-                $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amountYen'])).'" r="4.5" fill="'.self::BG.'" stroke="'.self::AUTO.'" stroke-width="2"/>';
+                $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amountYen'])).'" r="4.5" fill="'.self::BG.'" stroke="'.self::GOLD.'" stroke-width="2"/>';
             }
-            $last = $model['auto'][array_key_last($model['auto'])];
-            $out .= self::haloText($x($last['day']) + 8, $y($last['amountYen']) + 18, $last['day'].'日目 '.self::oku($last['amountYen']), 14, self::AUTO, 'start');
         }
 
+        // 最新の点だけに金額を書く
+        $start = $model['start'];
+        $startText = ($start['day'] === 1 ? '初日' : $start['day'].'日間').' '.self::okuShort((int) $start['amountYen']);
+        $out .= self::haloText($x($start['day']) + 8, $y($start['amountYen']) + 5, $startText, 15, '#ffffff', 'start');
+        $out .= $rankLabels;
+
         $id = 'trend-'.preg_replace('/[^a-z0-9-]/i', '', (string) $model['movieId']);
-        $title = ($model['title'] !== '' ? '『'.$model['title'].'』' : '').'興行収入の推移と最終の目安（試算）';
+        $title = ($model['title'] !== '' ? '『'.$model['title'].'』の' : '').'興行収入の実績と予想のグラフ';
 
         return '<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 '.self::W.' '.self::H.'" role="img" aria-labelledby="'.$id.'-title '.$id.'-desc" font-family="system-ui, -apple-system, \'Hiragino Sans\', \'Noto Sans JP\', sans-serif">'
             .'<title id="'.$id.'-title">'.self::e($title).'</title>'
-            .'<desc id="'.$id.'-desc">'.self::e($summary).'</desc>'
+            .'<desc id="'.$id.'-desc">'.self::e(self::summary($model)).'</desc>'
             .$out
             .'</svg>';
+    }
+
+    /**
+     * 短い金額（グラフ用）。10億円以上は整数、それ未満は小数1桁。$bare なら「億」を付けない。
+     */
+    public static function okuShort(int $yen, bool $bare = false): string
+    {
+        $oku = $yen / 100_000_000;
+        $text = $oku >= 10 ? number_format(round($oku)) : rtrim(rtrim(number_format($oku, 1), '0'), '.');
+
+        return $bare ? $text : $text.'億';
+    }
+
+    /**
+     * 結論の1行やグラフに出す、丸めた金額の幅（「億」は付けない）。例: 285.5億〜341.9億 → 「290〜340」。
+     * 100億円以上は10億円単位、それ未満は1億円単位。同じになれば1つだけ。
+     */
+    public static function roundedRange(int $lowYen, int $highYen): string
+    {
+        $round = function (int $yen): string {
+            $oku = $yen / 100_000_000;
+
+            return number_format($oku >= 100 ? round($oku / 10) * 10 : round($oku));
+        };
+        $low = $round($lowYen);
+        $high = $round($highYen);
+
+        return $low === $high ? $high : $low.'〜'.$high;
+    }
+
+    /**
+     * 長い作品名を短くする（shortTitles が無いとき）。「劇場版」などを外し、全角8文字程度で切る。
+     */
+    public static function shortTitle(string $title): string
+    {
+        $short = (string) preg_replace('/^(劇場版|映画)\s*/u', '', $title);
+        $short = trim((string) preg_replace(['/[「『]/u', '/[」』]\s*/u', '/\s+/u'], ['', ' ', ' '], $short));
+
+        return mb_strimwidth($short !== '' ? $short : $title, 0, 16, '…');
+    }
+
+    /**
+     * @param  array{rank: int, title: string, amountYen: int}  $line
+     */
+    private static function lineLabel(array $line): string
+    {
+        return $line['rank'].'位 '.$line['title'].' '.self::okuShort($line['amountYen']);
     }
 
     /**
@@ -642,7 +671,7 @@ class TrendForecastChart
         foreach ([10, 20, 25, 50, 100, 200] as $okuStep) {
             $step = $okuStep * 100_000_000;
             $count = (int) ceil($top / $step);
-            if ($count <= 9) {
+            if ($count <= 5) {
                 return [max(1, $count) * $step, $step];
             }
         }

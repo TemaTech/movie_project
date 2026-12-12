@@ -160,10 +160,38 @@ class TrendForecastChartTest extends TestCase
             ['id' => 'self', 'title' => '対象', 'boxOffice' => 58 * self::OKU],
         ];
 
+        $lines = TrendForecastChart::rankLines($ranking, 'self', 285 * self::OKU, 342 * self::OKU, 58 * self::OKU, ['c' => '短い3位']);
+
+        // 範囲内（3位）＋すぐ上（2位）＋すぐ下（4位）の3本まで。短い名前があれば使う
+        $this->assertSame([2, 3, 4], array_column($lines, 'rank'));
+        $this->assertSame(['2位作品', '短い3位', '4位作品'], array_column($lines, 'title'));
+    }
+
+    public function test_rank_lines_are_at_most_three_and_prefer_the_range(): void
+    {
+        $ranking = [
+            ['id' => 'a', 'title' => 'A', 'boxOffice' => 500 * self::OKU],
+            ['id' => 'b', 'title' => 'B', 'boxOffice' => 330 * self::OKU],
+            ['id' => 'c', 'title' => 'C', 'boxOffice' => 310 * self::OKU],
+            ['id' => 'd', 'title' => 'D', 'boxOffice' => 290 * self::OKU],
+            ['id' => 'e', 'title' => 'E', 'boxOffice' => 200 * self::OKU],
+        ];
+
         $lines = TrendForecastChart::rankLines($ranking, 'self', 285 * self::OKU, 342 * self::OKU, 58 * self::OKU);
 
-        $this->assertSame([2, 3, 4], array_column($lines, 'rank'));
-        $this->assertSame(['2位作品', '3位作品', '4位作品'], array_column($lines, 'title'));
+        $this->assertSame(['B', 'C', 'D'], array_column($lines, 'title'));
+    }
+
+    public function test_short_title_drops_prefix_and_brackets(): void
+    {
+        $this->assertSame('鬼滅の刃 無限城…', TrendForecastChart::shortTitle('劇場版「鬼滅の刃」無限城編 第一章 猗窩座再来'));
+        $this->assertSame('タイタニック', TrendForecastChart::shortTitle('タイタニック'));
+        $this->assertSame('317億', TrendForecastChart::okuShort(31_680_000_000));
+        $this->assertSame('58億', TrendForecastChart::okuShort(5_811_000_000));
+        $this->assertSame('1.5億', TrendForecastChart::okuShort(150_000_000));
+        $this->assertSame('290〜340', TrendForecastChart::roundedRange(28_550_000_000, 34_190_000_000));
+        $this->assertSame('40〜80', TrendForecastChart::roundedRange(4_000_000_000, 8_000_000_000));
+        $this->assertSame('100', TrendForecastChart::roundedRange(9_960_000_000, 10_040_000_000));
     }
 
     public function test_build_and_svg_have_title_desc_and_disclaimer(): void
@@ -173,18 +201,26 @@ class TrendForecastChartTest extends TestCase
         $this->assertSame(3, $model['start']['day']);
         $this->assertSame(315 * self::OKU, $model['scenarios']['mid']['endYen']);
         $svg = TrendForecastChart::svg($model);
-        $this->assertStringStartsWith('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 400 310" role="img" aria-labelledby="trend-jp-target-title trend-jp-target-desc"', $svg);
-        $this->assertStringContainsString('<title id="trend-jp-target-title">『対象作品』興行収入の推移と最終の目安（試算）</title>', $svg);
-        $this->assertStringContainsString('公式の数字ではない', $svg);
-        $this->assertStringContainsString('3位 3位作品 316.0億円', $svg);
+        $this->assertStringStartsWith('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 400 340" role="img" aria-labelledby="trend-jp-target-title trend-jp-target-desc"', $svg);
+        $this->assertStringContainsString('<title id="trend-jp-target-title">『対象作品』の興行収入の実績と予想のグラフ</title>', $svg);
+        $this->assertStringContainsString('<desc id="trend-jp-target-desc">実績: 初日 19.0億円、3日間 58.1億円。予想（試算で公式の数字ではありません）: 公開120日目に約290〜340億円。横線: 2位 2位作品 403億、3位 3位作品 316億、4位 4位作品 277億。</desc>', $svg);
+        $this->assertStringContainsString('>3位 3位作品 316億</text>', $svg);
+        $this->assertStringContainsString('>290〜340億</text>', $svg);
+        $this->assertStringContainsString('>3日間 58億</text>', $svg);
+        $this->assertSame(3, substr_count($svg, 'stroke="#9ca3af"'), '順位の横線は3本まで');
         $this->assertStringNotContainsString('<script', $svg);
 
         $html = TrendForecastChart::html($model);
         $this->assertStringContainsString('<figure class="movie-trend"', $html);
-        $this->assertStringContainsString('公式の数字ではありません', $html);
-        $this->assertStringContainsString('href="https://example.com/day1"', $html);
-        $this->assertStringContainsString('借りた作品2本と出典', $html);
-        $this->assertStringNotContainsString('途中の形はイメージ', $html);
+        $this->assertStringContainsString('>実績</li>', $html);
+        $this->assertStringContainsString('>予想</li>', $html);
+        $this->assertSame(2, substr_count($html, '<li>'), '凡例は2つ');
+        $this->assertStringNotContainsString('href=', $html, '出典は畳んだ中に置く');
+
+        $details = TrendForecastChart::detailsItems($model);
+        $this->assertStringContainsString('href="https://example.com/day1"', $details);
+        $this->assertStringContainsString('下の2本の「累計÷最終」の平均の形を借りました', $details);
+        $this->assertStringNotContainsString('途中の形はイメージ', $details);
     }
 
     public function test_build_flattens_scenarios_already_passed_by_latest_value(): void
@@ -200,8 +236,10 @@ class TrendForecastChartTest extends TestCase
         $this->assertTrue($model['scenarios']['low']['reached']);
         $this->assertSame(300 * self::OKU, $model['scenarios']['low']['endYen']);
         $this->assertFalse($model['scenarios']['mid']['reached']);
-        $this->assertStringContainsString('すでに低め', TrendForecastChart::html($model));
-        $this->assertStringContainsString('自動で記録した値', TrendForecastChart::html($model));
+        $details = TrendForecastChart::detailsItems($model);
+        $this->assertStringContainsString('すでに低め', $details);
+        $this->assertStringContainsString('白抜きの点: ', $details);
+        $this->assertStringContainsString('>48日間 300億</text>', TrendForecastChart::svg($model));
     }
 
     public function test_build_rejects_missing_release_date(): void

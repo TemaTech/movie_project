@@ -30,7 +30,7 @@
                 ]
             },
             "trend": {
-                "about": "作品ページの「興行収入の推移と最終の目安」グラフの材料。actuals は公式発表（東宝など）の節目だけを手で足す。1行に date（集計の最終日、日本時間）・amountYen（累計）・label・announcedOn・announcedBy・sources（https の出典）を書く。日付は古い順、累計は減らないこと（守られていないとグラフは出ない）。自動の値は data/history（Wikipedia の掲載値をビルドごとに記録したもの）から読み、ここには書かない。計算と描画は app/Services/BoxOffice/TrendForecastChart.php。",
+                "about": "作品ページの「興行収入の推移と最終の目安」グラフの材料。actuals は公式発表（東宝など）の節目だけを手で足す。1行に date（集計の最終日、日本時間）・amountYen（累計）・label・announcedOn・announcedBy・sources（https の出典）を書く。日付は古い順、累計は減らないこと（守られていないとグラフは出ない）。自動の値は data/history（Wikipedia の掲載値をビルドごとに記録したもの）から読み、ここには書かない。計算と描画は app/Services/BoxOffice/TrendForecastChart.php。shortTitles はグラフの横線に出す短い作品名（作品ID => 名前。無い作品は自動で短くする）。",
                 "releaseDate": "2026-12-04",
                 "axisDays": 120,
                 "actuals": [
@@ -69,6 +69,16 @@
                         ]
                     }
                 ],
+                "shortTitles": {
+                    "jp-tmdb-635302": "鬼滅 無限列車編",
+                    "jp-tmdb-1311031": "鬼滅 無限城編",
+                    "jp-tmdb-129": "千と千尋",
+                    "jp-tmdb-597": "タイタニック",
+                    "jp-tmdb-109445": "アナ雪",
+                    "jp-tmdb-372058": "君の名は。",
+                    "jp-tmdb-128": "もののけ姫",
+                    "jp-tmdb-1379266": "国宝"
+                },
                 "autoSource": {
                     "name": "Wikipedia「日本歴代興行成績上位の映画一覧」の掲載値（ムビランがビルドごとに自動で記録した日に置く）",
                     "url": "https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E6%AD%B4%E4%BB%A3%E8%88%88%E8%A1%8C%E6%88%90%E7%B8%BE%E4%B8%8A%E4%BD%8D%E3%81%AE%E6%98%A0%E7%94%BB%E4%B8%80%E8%A6%A7"

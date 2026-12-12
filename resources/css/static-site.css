@@ -562,3 +562,21 @@ body.content-page { padding-bottom: 40px; }
 .movie-forecast-details { font-size: .85rem; color: var(--text-secondary); margin-bottom: 8px; }
 .movie-forecast-details summary { cursor: pointer; margin-bottom: 8px; }
 .movie-forecast-excluded { padding-left: 1.2rem; margin: 4px 0 0; line-height: 1.7; }
+/* 興行収入の推移と最終の目安（グラフ・試算）。TrendForecastChart::html。SVG は viewBox で拡縮する */
+.movie-trend { margin: 8px 0 16px; }
+.movie-trend-heading { font-size: 1rem; font-weight: 600; margin: 0 0 8px; }
+.movie-trend-svg { max-width: 480px; }
+.movie-trend-chart { width: 100%; height: auto; display: block; }
+.movie-trend-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0; margin: 6px 0; font-size: .8rem; color: var(--text-secondary); }
+.movie-trend-key { display: inline-block; width: 18px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2.5px solid #FFD700; }
+.movie-trend-key.is-auto { width: 9px; height: 9px; border: 2px solid #7dd3fc; border-radius: 50%; }
+.movie-trend-key.is-mid { border-top: 2px dashed #FFD700; }
+.movie-trend-key.is-band { height: 10px; border: 0; background: rgba(255, 215, 0, 0.2); }
+.movie-trend-key.is-rank { border-top: 1px solid #9ca3af; }
+.movie-trend-caption,
+.movie-trend-note,
+.movie-trend-details { font-size: .85rem; color: var(--text-secondary); line-height: 1.7; margin: 0 0 6px; }
+.movie-trend-sources { font-size: .85rem; color: var(--text-secondary); padding-left: 1.2rem; margin: 0 0 8px; line-height: 1.7; }
+.movie-trend-details summary { cursor: pointer; }
+.movie-trend-details ul { padding-left: 1.2rem; margin: 4px 0 0; }
+.movie-trend a { color: var(--accent-blue); }

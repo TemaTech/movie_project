@@ -12,6 +12,7 @@ use App\Services\BoxOffice\HistoryRecorder;
 use App\Services\BoxOffice\Insights;
 use App\Services\BoxOffice\MovieIdentity;
 use App\Services\BoxOffice\OpeningForecast;
+use App\Services\BoxOffice\TrendForecastChart;
 use App\Services\BoxOffice\RegionalReleaseDate;
 use App\Services\BoxOffice\TheatricalRun;
 use App\Services\News\BoxOfficeNewsMatcher;
@@ -78,6 +79,14 @@ class ExportStaticSite extends Command
      * @var array<string, array<string, mixed>>
      */
     private array $forecasts = [];
+
+    /**
+     * 予想欄に入れる「興行収入の推移と最終の目安」グラフの HTML。作品ID => HTML。
+     * 材料が足りない・壊れているときは入れない（予想欄と他のページはそのまま）。
+     *
+     * @var array<string, string>
+     */
+    private array $trendCharts = [];
 
     /** JS の PER_PAGE（resources/js/static-site.js）。画面のページ分割に使う。静的HTMLは全件を載せる。 */
     private const RANKING_PAGE_SIZE = 100;
@@ -3348,6 +3357,7 @@ HTML;
     private function attachForecasts(array &$japan, ?string $configPath = null): void
     {
         $this->forecasts = [];
+        $this->trendCharts = [];
         try {
             $configs = OpeningForecast::load($configPath);
             foreach ($japan as $index => $movie) {
@@ -3360,6 +3370,7 @@ HTML;
                     continue;
                 }
                 $this->forecasts[$id] = $forecast;
+                $this->attachTrendChart($id, $configs[$id], $forecast, $japan, $movie);
                 $japan[$index]['forecastBadge'] = [
                     'label' => '公開中・予想あり',
                     'href' => '/movies/'.$this->movieSlug($id).'/#forecast',
@@ -3367,8 +3378,36 @@ HTML;
             }
         } catch (\Throwable $exception) {
             $this->forecasts = [];
+            $this->trendCharts = [];
             Log::warning('Box office forecast was skipped', ['error' => $exception->getMessage()]);
             $this->warn('興行収入の予想（試算）を作れなかったため、予想欄なしで書き出します: '.$exception->getMessage());
+        }
+    }
+
+    /**
+     * 推移グラフを作る。自動の値は記録済みの履歴（Wikipedia の掲載値、pageHistory.sparkline）から読む。
+     * 失敗してもグラフを省くだけで、予想欄とビルドは続ける。
+     *
+     * @param  array<string, mixed>  $config
+     * @param  array<string, mixed>  $forecast
+     * @param  list<array<string, mixed>>  $japan
+     * @param  array<string, mixed>  $movie
+     */
+    private function attachTrendChart(string $id, array $config, array $forecast, array $japan, array $movie): void
+    {
+        if (! is_array($config['trend'] ?? null)) {
+            return;
+        }
+        try {
+            $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
+            $auto = is_array($history['sparkline'] ?? null) ? array_values($history['sparkline']) : [];
+            $model = TrendForecastChart::build($config['trend'], $forecast, $japan, $auto);
+            $this->trendCharts[$id] = TrendForecastChart::html($model);
+        } catch (\Throwable $exception) {
+            Log::warning('Box office trend chart was skipped', ['movieId' => $id, 'error' => $exception->getMessage()]);
+            if ($this->output !== null) {
+                $this->warn("興行収入の推移グラフ（{$id}）を作れなかったため、グラフなしで書き出します: ".$exception->getMessage());
+            }
         }
     }
 
@@ -3479,6 +3518,7 @@ HTML;
             .'<p class="movie-forecast-disclaimer"><strong>これはムビランによる目安の試算で、公式の数字ではありません。</strong>'
             .$this->h($basis).'の伸び方（比べた作品数は'.$count.'本）をもとにしています。'
             .'ランキングの順位と金額（上の数字）は公表値のままで、この試算は反映していません。</p>'
+            .($this->trendCharts[(string) ($movie['id'] ?? '')] ?? '')
             .'<table class="movie-forecast-table"><thead><tr><th scope="col">想定</th><th scope="col">倍率</th><th scope="col">最終興収の目安</th><th scope="col">この額で終わった場合</th></tr></thead>'
             .'<tbody>'.$rows.'</tbody></table>'
             .$trendHtml

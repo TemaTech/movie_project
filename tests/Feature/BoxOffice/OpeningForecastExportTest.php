@@ -111,6 +111,85 @@ class OpeningForecastExportTest extends TestCase
         $this->assertStringContainsString('<span class="ranking-static-rank">3</span>', $html);
     }
 
+    public function test_trend_chart_is_rendered_inside_forecast_section_only_for_target(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-13 12:00', 'Asia/Tokyo'));
+        $command = $this->app->make(ExportStaticSite::class);
+        $japan = $this->japan();
+        $japan[2]['pageHistory'] = ['sparkline' => [
+            ['at' => '2026-12-08T03:00:00+09:00', 'boxOffice' => 1_000_000_000],
+            ['at' => '2026-12-15T03:00:00+09:00', 'boxOffice' => 1_500_000_000],
+        ]];
+        $this->attach($command, $japan, $this->writeConfig('2027-03-31', $this->trend()));
+
+        $html = $this->moviePageHtml($command, $japan[2]);
+        $this->assertSame(1, substr_count($html, '<figure class="movie-trend"'));
+        $this->assertStringContainsString('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart"', $html);
+        $this->assertStringContainsString('<title id="trend-jp-target-title">', $html);
+        $this->assertStringContainsString('<desc id="trend-jp-target-desc">', $html);
+        $this->assertStringContainsString('点線と帯はムビランの予想・試算で、公式の数字ではありません。', $html);
+        $this->assertStringContainsString('href="https://example.com/day1"', $html);
+        // 自動の値（記録した履歴）は公式と分けて描く
+        $this->assertStringContainsString('自動で記録した値（Wikipedia）', $html);
+        $this->assertStringContainsString('12月15日に記録した15.0億円', $html);
+        // グラフは予想欄の中（見出しのあと、表の前）
+        $section = strpos($html, 'id="forecast"');
+        $figure = strpos($html, '<figure class="movie-trend"');
+        $table = strpos($html, '<table class="movie-forecast-table">');
+        $this->assertTrue($section < $figure && $figure < $table);
+        // ランキング本体は変えない・他作品には出ない
+        $this->assertSame(1_000_000_000, $japan[2]['boxOffice']);
+        $this->assertSame(3, $japan[2]['rank']);
+        $this->assertStringNotContainsString('movie-trend', $this->moviePageHtml($command, $japan[0]));
+    }
+
+    public function test_broken_trend_drops_only_the_chart(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-13 12:00', 'Asia/Tokyo'));
+        $command = $this->app->make(ExportStaticSite::class);
+        $trend = $this->trend();
+        $trend['actuals'][1]['amountYen'] = 100_000_000; // 累計が減っている
+        $japan = $this->japan();
+        $this->attach($command, $japan, $this->writeConfig('2027-03-31', $trend));
+
+        $html = $this->moviePageHtml($command, $japan[2]);
+        $this->assertStringContainsString('id="forecast"', $html);
+        $this->assertStringNotContainsString('movie-trend', $html);
+        $this->assertSame(['label' => '公開中・予想あり', 'href' => '/movies/jp-target/#forecast'], $japan[2]['forecastBadge']);
+    }
+
+    public function test_trend_chart_disappears_after_show_until(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-04-01 00:00:01', 'Asia/Tokyo'));
+        $command = $this->app->make(ExportStaticSite::class);
+        $japan = $this->japan();
+        $this->attach($command, $japan, $this->writeConfig('2027-03-31', $this->trend()));
+
+        $this->assertStringNotContainsString('movie-trend', $this->moviePageHtml($command, $japan[2]));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function trend(): array
+    {
+        $src = fn (string $id) => [['name' => '報道'.$id, 'url' => 'https://example.com/'.$id]];
+
+        return [
+            'releaseDate' => '2026-12-04',
+            'axisDays' => 120,
+            'actuals' => [
+                ['date' => '2026-12-04', 'amountYen' => 400_000_000, 'label' => '初日 4億円', 'announcedBy' => '配給', 'sources' => $src('day1')],
+                ['date' => '2026-12-06', 'amountYen' => 1_000_000_000, 'label' => '公開3日間 10億円', 'announcedBy' => '配給', 'sources' => $src('day3')],
+            ],
+            'autoSource' => ['name' => 'Wikipedia', 'url' => 'https://ja.wikipedia.org/wiki/x'],
+            'curve' => ['assumedFinalDay' => 150, 'films' => [
+                ['title' => '過去作0', 'finalYen' => 2_000_000_000, 'finalDay' => null, 'milestones' => [['day' => 3, 'amountYen' => 1_000_000_000, 'sources' => $src('m0')]]],
+                ['title' => '過去作1', 'finalYen' => 4_000_000_000, 'finalDay' => null, 'milestones' => [['day' => 10, 'amountYen' => 2_000_000_000, 'sources' => $src('m1')]]],
+            ]],
+        ];
+    }
+
     /**
      * @param  list<array<string, mixed>>  $japan
      */
@@ -147,7 +226,10 @@ class OpeningForecastExportTest extends TestCase
         return $method->invoke($command, $japan, true, null);
     }
 
-    private function writeConfig(string $showUntil): string
+    /**
+     * @param  array<string, mixed>|null  $trend
+     */
+    private function writeConfig(string $showUntil, ?array $trend = null): string
     {
         $comparables = [];
         foreach ([2, 4, 6, 8, 10] as $i => $multiplier) {
@@ -178,6 +260,7 @@ class OpeningForecastExportTest extends TestCase
                 'sources' => [['name' => '最新の報道', 'url' => 'https://example.com/latest']],
             ],
             'basisLabel' => 'テスト用の比較作品',
+            'trend' => $trend,
             'groupLabels' => ['live' => '実写', 'series' => 'シリーズ'],
             'comparables' => $comparables,
             'excluded' => [

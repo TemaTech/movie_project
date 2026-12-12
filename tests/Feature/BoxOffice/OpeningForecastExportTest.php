@@ -45,15 +45,21 @@ class OpeningForecastExportTest extends TestCase
 
         $html = $this->moviePageHtml($command, $target);
         $this->assertStringContainsString('<section class="movie-section movie-forecast" id="forecast"', $html);
-        $this->assertStringContainsString('最終興行収入の予想（試算）', $html);
+        $this->assertStringContainsString('最終興行収入の目安（試算）', $html);
         $this->assertStringContainsString('公式の数字ではありません', $html);
+        $this->assertStringContainsString('テスト用の比較作品の伸び方（比べた作品数は5本）', $html);
+        $this->assertStringContainsString('実写（3本）は2.00〜6.00倍（中央値4.00倍）', $html);
+        $this->assertStringContainsString('シリーズ（2本）は8.00〜10.00倍（中央値9.00倍）', $html);
+        $this->assertStringContainsString('<td>ドラマ映画化</td>', $html);
+        $this->assertStringContainsString('参考・伸び方が違うため除外:', $html);
+        $this->assertStringNotContainsString('歴代1位も', $html);
         $this->assertStringContainsString('下位25%点', $html);
         $this->assertStringContainsString('中央値', $html);
         $this->assertStringContainsString('上位25%点', $html);
         // 倍率 2,4,6,8,10 → 40億・60億・80億。他作品は90億と50億
-        $this->assertStringContainsString('<td>40.0億円</td><td>日本歴代3位</td>', $html);
-        $this->assertStringContainsString('<td>60.0億円</td><td>日本歴代2位</td>', $html);
-        $this->assertStringContainsString('<td>80.0億円</td><td>日本歴代2位</td>', $html);
+        $this->assertStringContainsString('<td>約40.0億円</td><td>日本歴代3位</td>', $html);
+        $this->assertStringContainsString('<td>約60.0億円</td><td>日本歴代2位</td>', $html);
+        $this->assertStringContainsString('<td>約80.0億円</td><td>日本歴代2位</td>', $html);
         $this->assertStringContainsString('href="https://example.com/latest"', $html);
         $this->assertStringContainsString('2日間の値しかない', $html);
         $this->assertStringContainsString('2027年3月31日まで表示', $html);
@@ -153,6 +159,8 @@ class OpeningForecastExportTest extends TestCase
                 'openingSources' => [['name' => '報道A', 'url' => 'https://example.com/o'.$i]],
                 'finalSources' => [['name' => '報道B', 'url' => 'https://example.com/f'.$i]],
                 'note' => '',
+                'kind' => $i < 3 ? 'ドラマ映画化' : 'アニメ',
+                'group' => $i < 3 ? 'live' : 'series',
             ];
         }
         $path = $this->dir.'/forecast.json';
@@ -169,8 +177,13 @@ class OpeningForecastExportTest extends TestCase
                 'announcedBy' => '配給',
                 'sources' => [['name' => '最新の報道', 'url' => 'https://example.com/latest']],
             ],
+            'basisLabel' => 'テスト用の比較作品',
+            'groupLabels' => ['live' => '実写', 'series' => 'シリーズ'],
             'comparables' => $comparables,
-            'excluded' => [['title' => '除外作', 'reason' => '2日間の値しかない']],
+            'excluded' => [
+                ['category' => '参考・伸び方が違うため除外', 'title' => '長期作', 'reason' => '口コミで伸びた', 'sources' => [['name' => '報道C', 'url' => 'https://example.com/ref']]],
+                ['title' => '除外作', 'reason' => '2日間の値しかない'],
+            ],
         ]]], JSON_UNESCAPED_UNICODE));
 
         return $path;

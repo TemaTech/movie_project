@@ -3399,7 +3399,7 @@ HTML;
     }
 
     /**
-     * 作品ページの「最終興行収入の予想（試算）」欄。予想が無い作品は空文字。
+     * 作品ページの「最終興行収入の目安（試算）」欄。予想が無い作品は空文字。
      *
      * @param  array<string, mixed>  $movie
      */
@@ -3414,21 +3414,36 @@ HTML;
         $baseLabel = (string) ($latest['amountLabel'] ?? $this->forecastOku((int) $latest['amountYen']));
         $announced = $this->formatRankingDate((string) ($latest['announcedOn'] ?? ''));
         $announcedText = trim(($announced ?? '').' '.(string) ($latest['announcedBy'] ?? '').'発表');
+        $count = count($forecast['comparables']);
+        $basis = $forecast['basisLabel'] !== '' ? $forecast['basisLabel'] : '過去の作品';
         $labels = ['low' => '低め', 'mid' => '中央', 'high' => '高め'];
+
         $rows = '';
         foreach ($labels as $key => $label) {
             $scenario = $forecast['scenarios'][$key];
             $rows .= '<tr><th scope="row">'.$label.'</th>'
                 .'<td>'.$this->h(number_format((float) $scenario['multiplier'], 2)).'倍</td>'
-                .'<td>'.$this->h($this->forecastOku((int) $scenario['amountYen'])).'</td>'
+                .'<td>約'.$this->h($this->forecastOku((int) $scenario['amountYen'])).'</td>'
                 .'<td>日本歴代'.$this->h((string) $scenario['rank']).'位</td></tr>';
         }
+
+        $trend = [];
+        foreach ($forecast['groups'] as $group) {
+            $trend[] = $this->h((string) $group['label']).'（'.$group['count'].'本）は'
+                .number_format((float) $group['min'], 2).'〜'.number_format((float) $group['max'], 2).'倍'
+                .'（中央値'.number_format((float) $group['median'], 2).'倍）';
+        }
+        $trendHtml = $trend !== []
+            ? '<p class="movie-forecast-trend">比べた作品の倍率の幅: '.implode('、', $trend).'。</p>'
+            : '';
 
         $comparableRows = '';
         foreach ($forecast['comparables'] as $row) {
             $note = trim((string) ($row['note'] ?? ''));
+            $kind = trim((string) ($row['kind'] ?? ''));
             $comparableRows .= '<tr><th scope="row">'.$this->h((string) $row['title'])
                 .(isset($row['year']) ? '（'.$this->h((string) $row['year']).'）' : '').'</th>'
+                .'<td>'.$this->h($kind).'</td>'
                 .'<td>'.$this->h($this->forecastOku((int) $row['openingYen'])).'</td>'
                 .'<td>'.$this->h($this->forecastOku((int) $row['finalYen'])).'</td>'
                 .'<td>'.$this->h(number_format((float) $row['multiplier'], 2)).'倍</td>'
@@ -3437,37 +3452,61 @@ HTML;
                 .($note !== '' ? '<br><small>'.$this->h($note).'</small>' : '').'</td></tr>';
         }
 
-        $excludedItems = '';
+        $excludedByCategory = [];
         foreach ($forecast['excluded'] as $row) {
-            $excludedItems .= '<li>'.$this->h((string) ($row['title'] ?? '')).': '.$this->h((string) ($row['reason'] ?? '')).'</li>';
+            $category = trim((string) ($row['category'] ?? '')) ?: '使わなかった作品';
+            $sources = $this->forecastSourceLinks((array) ($row['sources'] ?? []));
+            $excludedByCategory[$category][] = '<li>'.$this->h((string) ($row['title'] ?? '')).': '
+                .$this->h((string) ($row['reason'] ?? ''))
+                .($sources !== '' ? '（出典: '.$sources.'）' : '').'</li>';
         }
-        $excludedHtml = $excludedItems !== ''
-            ? '<p>使わなかった作品:</p><ul class="movie-forecast-excluded">'.$excludedItems.'</ul>'
-            : '';
+        $excludedHtml = '';
+        foreach ($excludedByCategory as $category => $items) {
+            $excludedHtml .= '<p>'.$this->h($category).':</p><ul class="movie-forecast-excluded">'.implode('', $items).'</ul>';
+        }
 
-        $count = count($forecast['comparables']);
+        $q = $forecast['quantiles'];
+        $quantileText = '低め＝倍率の'.$this->forecastQuantileLabel($q['low'])
+            .'、中央＝'.$this->forecastQuantileLabel($q['mid'])
+            .'、高め＝'.$this->forecastQuantileLabel($q['high'])
+            .'（'.$count.'本の倍率を小さい順に並べ、線形補間で求めた値）。';
+        $quantileNote = $forecast['quantileNote'] !== '' ? $this->h($forecast['quantileNote']) : '';
         $until = $this->formatRankingDate((string) $forecast['showUntil']);
         $latestSources = $this->forecastSourceLinks((array) ($latest['sources'] ?? []));
 
         return '<section class="movie-section movie-forecast" id="forecast" aria-labelledby="forecast-heading">'
-            .'<h2 id="forecast-heading">最終興行収入の予想（試算）</h2>'
-            .'<p class="movie-forecast-disclaimer"><strong>これはムビランによる予想・試算で、公式の数字ではありません。</strong>'
-            .'ランキングの順位と金額（上の数字）はこれまでどおり公表値のままで、この予想は反映していません。</p>'
-            .'<table class="movie-forecast-table"><thead><tr><th scope="col">想定</th><th scope="col">倍率</th><th scope="col">最終興収の予想</th><th scope="col">予想どおりなら</th></tr></thead>'
+            .'<h2 id="forecast-heading">最終興行収入の目安（試算）</h2>'
+            .'<p class="movie-forecast-disclaimer"><strong>これはムビランによる目安の試算で、公式の数字ではありません。</strong>'
+            .$this->h($basis).'の伸び方（比べた作品数は'.$count.'本）をもとにしています。'
+            .'ランキングの順位と金額（上の数字）は公表値のままで、この試算は反映していません。</p>'
+            .'<table class="movie-forecast-table"><thead><tr><th scope="col">想定</th><th scope="col">倍率</th><th scope="col">最終興収の目安</th><th scope="col">この額で終わった場合</th></tr></thead>'
             .'<tbody>'.$rows.'</tbody></table>'
+            .$trendHtml
             .'<p class="movie-forecast-method">計算方法: 基準は'.$this->h((string) ($latest['periodLabel'] ?? '公開3日間')).'の興収'
             .$this->h($baseLabel).'（'.$this->h($announcedText).'。出典: '.$latestSources.'）。'
-            .'これに、過去の大ヒット作'.$count.'本の「最終興収 ÷ 公開3日間の興収」の倍率を掛けています。'
-            .'低め＝倍率の下位25%点、中央＝中央値、高め＝上位25%点（'.$count.'本の倍率を小さい順に並べ、線形補間で求めた値）。'
-            .'「日本歴代◯位」は、このサイトの日本ランキングの現在の金額と比べ、予想額より多い作品の数＋1です（この作品自身は除く）。'
-            .'過去作は公開3日間（金〜日）の興収と最終興収の両方を報道で確認できたものだけを使っており、多くはアニメ映画です。作品の性質が違うため、実際の結果は幅の外になることもあります。</p>'
-            .'<details class="movie-forecast-details"><summary>使った過去作（'.$count.'本）と出典</summary>'
-            .'<table class="movie-forecast-table"><thead><tr><th scope="col">作品</th><th scope="col">公開3日間</th><th scope="col">最終</th><th scope="col">倍率</th><th scope="col">出典</th></tr></thead>'
+            .'これに、比べた'.$count.'本の「最終興収 ÷ 公開3日間の興収」の倍率を掛けています。'
+            .$quantileText.$quantileNote
+            .'「日本歴代◯位」は、このサイトの日本ランキングの現在の金額と比べ、目安の額より多い作品の数＋1です（この作品自身は除く）。'
+            .'比べた作品は、公開3日間（金〜日）の興収と最終興収の両方を報道で確認できたものだけです。'
+            .'口コミで何か月も伸びた作品は伸び方が違うため外しています。実際の結果がこの幅の外になることもあります。</p>'
+            .'<details class="movie-forecast-details"><summary>比べた作品（'.$count.'本）と出典、外した作品</summary>'
+            .'<table class="movie-forecast-table"><thead><tr><th scope="col">作品</th><th scope="col">種類</th><th scope="col">公開3日間</th><th scope="col">最終</th><th scope="col">倍率</th><th scope="col">出典</th></tr></thead>'
             .'<tbody>'.$comparableRows.'</tbody></table>'
             .$excludedHtml
             .'</details>'
             .($until !== null ? '<p class="movie-forecast-until"><small>この欄は'.$this->h($until).'まで表示します。</small></p>' : '')
             .'</section>';
+    }
+
+    /** 分位点の読み方。0.5=中央値、0.25=下位25%点、0.75=上位25%点。 */
+    private function forecastQuantileLabel(float $q): string
+    {
+        if (abs($q - 0.5) < 1e-9) {
+            return '中央値';
+        }
+        $percent = fn (float $value): string => rtrim(rtrim(number_format($value * 100, 1), '0'), '.');
+
+        return $q < 0.5 ? '下位'.$percent($q).'%点' : '上位'.$percent(1 - $q).'%点';
     }
 
     /**

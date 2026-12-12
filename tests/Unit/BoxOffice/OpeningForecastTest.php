@@ -109,6 +109,40 @@ class OpeningForecastTest extends TestCase
         }
     }
 
+    public function test_config_quantiles_are_used_only_when_valid(): void
+    {
+        $config = $this->config();
+        $config['quantiles'] = ['low' => 0.25, 'mid' => 0.5, 'high' => 0.6];
+        $forecast = OpeningForecast::compute($config, $this->ranking(), $this->today());
+        // 倍率 2,4,6,8,10 の 60%点 = 6.8
+        $this->assertEqualsWithDelta(6.8, $forecast['scenarios']['high']['multiplier'], 1e-9);
+
+        $this->assertSame(OpeningForecast::QUANTILES, OpeningForecast::quantilesFrom(['low' => 0.8, 'mid' => 0.5, 'high' => 0.9]));
+        $this->assertSame(OpeningForecast::QUANTILES, OpeningForecast::quantilesFrom(['low' => 0.1, 'mid' => 0.5, 'high' => 1.5]));
+        $this->assertSame(OpeningForecast::QUANTILES, OpeningForecast::quantilesFrom(['low' => 0.1, 'mid' => '0.5', 'high' => 0.9]));
+        $this->assertSame(OpeningForecast::QUANTILES, OpeningForecast::quantilesFrom(null));
+    }
+
+    public function test_group_summaries_give_range_and_median_per_kind(): void
+    {
+        $config = $this->config();
+        foreach ($config['comparables'] as $i => $row) {
+            // 倍率 10, 2, 6 → live、8, 4 → series（元の並び順）
+            $config['comparables'][$i]['group'] = $i < 3 ? 'live' : 'series';
+        }
+        $config['groupLabels'] = ['live' => '実写'];
+        $groups = OpeningForecast::compute($config, $this->ranking(), $this->today())['groups'];
+
+        $this->assertSame(['live', 'series'], array_keys($groups));
+        $this->assertSame('実写', $groups['live']['label']);
+        $this->assertSame(3, $groups['live']['count']);
+        $this->assertEqualsWithDelta(2.0, $groups['live']['min'], 1e-9);
+        $this->assertEqualsWithDelta(6.0, $groups['live']['median'], 1e-9);
+        $this->assertEqualsWithDelta(10.0, $groups['live']['max'], 1e-9);
+        $this->assertSame('series', $groups['series']['label']);
+        $this->assertEqualsWithDelta(6.0, $groups['series']['median'], 1e-9);
+    }
+
     public function test_repository_config_is_valid_and_lists_sources(): void
     {
         $configs = OpeningForecast::load();
@@ -125,6 +159,17 @@ class OpeningForecastTest extends TestCase
             }
         }
         $this->assertGreaterThanOrEqual(OpeningForecast::MIN_COMPARABLES, count($vivant['comparables']));
+
+        // 実写・ドラマ映画化を5本以上。口コミで何か月も伸びた作品は比べる対象に入れない。
+        $live = array_filter($vivant['comparables'], fn (array $row): bool => ($row['group'] ?? '') === 'live');
+        $this->assertGreaterThanOrEqual(5, count($live));
+        $titles = array_column($vivant['comparables'], 'title');
+        foreach (['アナと雪の女王', '君の名は。', '劇場版「鬼滅の刃」無限列車編'] as $longRun) {
+            $this->assertNotContains($longRun, $titles);
+        }
+        foreach ($vivant['excluded'] as $row) {
+            $this->assertNotSame('', trim((string) ($row['reason'] ?? '')), (string) ($row['title'] ?? ''));
+        }
     }
 
     private function today(): CarbonImmutable

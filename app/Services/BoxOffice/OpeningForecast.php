@@ -105,8 +105,9 @@ class OpeningForecast
         sort($multipliers);
 
         $movieId = (string) ($config['movieId'] ?? '');
+        $quantiles = self::quantilesFrom($config['quantiles'] ?? null);
         $scenarios = [];
-        foreach (self::QUANTILES as $key => $q) {
+        foreach ($quantiles as $key => $q) {
             $multiplier = self::quantile($multipliers, $q);
             $amount = (int) round($baseYen * $multiplier);
             $scenarios[$key] = [
@@ -124,9 +125,73 @@ class OpeningForecast
             'latest' => $latest + ['amountYen' => $baseYen],
             'comparables' => $comparables,
             'excluded' => array_values(array_filter((array) ($config['excluded'] ?? []), 'is_array')),
+            'quantiles' => $quantiles,
+            'quantileNote' => is_string($config['quantileNote'] ?? null) ? trim($config['quantileNote']) : '',
+            'basisLabel' => is_string($config['basisLabel'] ?? null) ? trim($config['basisLabel']) : '',
             'scenarios' => $scenarios,
+            'groups' => self::groupSummaries($comparables, is_array($config['groupLabels'] ?? null) ? $config['groupLabels'] : []),
             'rankingCount' => count($rankingMovies),
         ];
+    }
+
+    /**
+     * 比べた作品を種類（group）ごとにまとめ、倍率の幅（最小・中央値・最大）を出す。
+     *
+     * @param  list<array<string, mixed>>  $comparables
+     * @param  array<mixed>  $labels
+     * @return array<string, array{label: string, count: int, min: float, median: float, max: float}>
+     */
+    public static function groupSummaries(array $comparables, array $labels = []): array
+    {
+        $byGroup = [];
+        foreach ($comparables as $row) {
+            $group = is_string($row['group'] ?? null) && $row['group'] !== '' ? $row['group'] : 'other';
+            $byGroup[$group][] = (float) $row['multiplier'];
+        }
+
+        $summaries = [];
+        foreach ($byGroup as $group => $values) {
+            sort($values);
+            $summaries[$group] = [
+                'label' => is_string($labels[$group] ?? null) ? $labels[$group] : $group,
+                'count' => count($values),
+                'min' => $values[0],
+                'median' => self::quantile($values, 0.5),
+                'max' => $values[count($values) - 1],
+            ];
+        }
+
+        return $summaries;
+    }
+
+    /**
+     * 設定の分位点（低め・中央・高め）。0〜1 で 低め ≤ 中央 ≤ 高め のときだけ使い、
+     * それ以外は既定（下位25%点・中央値・上位25%点）。
+     *
+     * @return array{low: float, mid: float, high: float}
+     */
+    public static function quantilesFrom(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return self::QUANTILES;
+        }
+        $picked = [];
+        foreach (array_keys(self::QUANTILES) as $key) {
+            $q = $value[$key] ?? null;
+            if (! is_int($q) && ! is_float($q)) {
+                return self::QUANTILES;
+            }
+            $q = (float) $q;
+            if ($q < 0.0 || $q > 1.0) {
+                return self::QUANTILES;
+            }
+            $picked[$key] = $q;
+        }
+        if ($picked['low'] > $picked['mid'] || $picked['mid'] > $picked['high']) {
+            return self::QUANTILES;
+        }
+
+        return $picked;
     }
 
     /**

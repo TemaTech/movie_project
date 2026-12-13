@@ -551,7 +551,7 @@ HTML;
         $title = (string) ($movie['title'] ?? '');
         $href = $this->h((string) ($movie['href'] ?? '/movies/'.$movie['id'].'/'));
         $titleClass = $this->seriesTitleClass($title);
-        $chip = $this->seriesRankingChipHtml($movie);
+        $allTime = $this->seriesAllTimeRankHtml($movie);
         $active = ! empty($movie['isActive']) ? ' active-movie' : '';
         $japan = $isJapan ? ' is-japan' : '';
         $rental = (($movie['metric'] ?? '') === JapanBoxOfficeAmount::METRIC_DISTRIBUTOR_RENTALS) ? ' is-rental' : '';
@@ -577,8 +577,8 @@ HTML;
             .$badge
             .'<div class="revenue-bar-bg" style="width: '.$width.'%;"></div>'
             .$bg
-            .'<div class="list-rank'.$unranked.'">'.$this->h($rankLabel).'</div>'
-            .'<div class="list-info"><div class="title-line"><a class="movie-title '.$titleClass.'" href="'.$href.'">'.$this->h($title).'</a>'.$chip.'</div>'.$subtitle.'</div>'
+            .'<div class="list-rank'.$unranked.($allTime !== '' ? ' has-alltime' : '').'"><span class="list-rank-num">'.$this->h($rankLabel).'</span>'.$allTime.'</div>'
+            .'<div class="list-info"><div class="title-line"><a class="movie-title '.$titleClass.'" href="'.$href.'">'.$this->h($title).'</a></div>'.$subtitle.'</div>'
             .'<div class="list-revenue"><span class="revenue-main">'.$this->h((string) ($movie['revenue'] ?? '不明')).'</span>'.$yen.'</div>'
             .'</article>';
     }
@@ -601,14 +601,14 @@ HTML;
     /**
      * @param  array<string, mixed>  $movie
      */
-    private function seriesRankingChipHtml(array $movie): string
+    private function seriesAllTimeRankHtml(array $movie): string
     {
-        if (! is_numeric($movie['rankingPosition'] ?? null)) {
+        if (! is_numeric($movie['rankingPosition'] ?? null) || (int) $movie['rankingPosition'] <= 0) {
             return '';
         }
         $rank = (string) (int) $movie['rankingPosition'];
 
-        return '<span class="news-trigger-btn series-ranking-chip" title="歴代ランキング">'.$this->h($rank).'</span>';
+        return '<span class="list-rank-alltime" title="日本の歴代ランキング順位">歴代'.$this->h($rank).'位</span>';
     }
 
     /**

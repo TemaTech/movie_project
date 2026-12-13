@@ -455,16 +455,25 @@ body.content-page { padding-bottom: 40px; }
     margin-left: auto;
     margin-right: auto;
 }
-.news-trigger-btn.series-ranking-chip {
-    font-family: var(--font-num), sans-serif;
-    letter-spacing: 0;
-    color: var(--accent-gold);
-    border-color: rgba(255, 215, 0, 0.55);
-    cursor: default;
+/* シリーズ順位の下に小さく出す日本の歴代ランキング順位 */
+.list-rank.has-alltime {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    overflow: visible;
 }
-.news-trigger-btn.series-ranking-chip:hover {
-    background: rgba(255, 215, 0, 0.16);
-    color: var(--accent-gold);
+.list-rank-num { line-height: 1; }
+.list-rank-alltime {
+    display: block;
+    font-family: var(--font-num), sans-serif;
+    font-size: 0.6rem;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0;
+    white-space: nowrap;
+    color: var(--text-secondary);
 }
 .list-rank-unranked {
     font-size: 1.2rem;

@@ -281,8 +281,9 @@ class SeriesExportTest extends TestCase
         $html = $this->invoke('seriesDetailHtml', $conan, $catalog);
         $this->assertStringContainsString('href="/movies/jp-tmdb-1545621/"', $html);
         $this->assertStringContainsString('data-movie-id="jp-tmdb-1545621"', $html);
-        $this->assertStringContainsString('<span class="list-rank-alltime" title="日本の歴代ランキング順位">歴代28位</span>', $html);
+        $this->assertStringContainsString('<span class="list-rank-alltime" title="日本の歴代ランキング順位" aria-label="日本の歴代28位">(28)</span>', $html);
         $this->assertStringNotContainsString('series-ranking-chip', $html);
+        $this->assertStringContainsString('<p class="series-alltime-note">順位の下の（ ）は日本の歴代ランキング順位</p>', $html);
         $this->assertStringContainsString('list-item', $html);
         $this->assertStringNotContainsString('top-card', $html);
         $this->assertStringNotContainsString('series-release-year', $html);

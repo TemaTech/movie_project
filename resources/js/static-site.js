@@ -270,7 +270,7 @@ function getPageMovies(rankedMovies) {
 function allTimeRankLabel(movie) {
     const position = Number(movie.rankingPosition);
     if (!Number.isInteger(position) || position <= 0) return '';
-    return `<span class="list-rank-alltime" title="日本の歴代ランキング順位">歴代${position}位</span>`;
+    return `<span class="list-rank-alltime" title="日本の歴代ランキング順位" aria-label="日本の歴代${position}位">(${position})</span>`;
 }
 
 // ExportStaticSite::forecastBadgeHtml と同じ印。予想（試算）がある公開中作品だけ。作品ページの予想欄へ飛ぶ。

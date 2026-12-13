@@ -267,9 +267,13 @@ trait ExportsSeriesPages
         foreach ($movies as $movie) {
             $rows .= $this->seriesMovieRowHtml($movie, $isJapan);
         }
+        $hasAllTime = collect($movies)->contains(fn (array $movie) => $this->seriesAllTimeRankHtml($movie) !== '');
+        $allTimeNote = $hasAllTime
+            ? '<p class="series-alltime-note">順位の下の（ ）は日本の歴代ランキング順位</p>'
+            : '';
         $listHtml = $movies === []
             ? '<p class="static-empty text-center text-white">データがありません。</p>'
-            : '<section class="ranking-list" id="series-ranking-list">'.$rows.'</section>';
+            : $allTimeNote.'<section class="ranking-list" id="series-ranking-list">'.$rows.'</section>';
 
         $attribution = $isBrand
             ? $this->brandAttribution($isJapan)
@@ -608,7 +612,7 @@ HTML;
         }
         $rank = (string) (int) $movie['rankingPosition'];
 
-        return '<span class="list-rank-alltime" title="日本の歴代ランキング順位">歴代'.$this->h($rank).'位</span>';
+        return '<span class="list-rank-alltime" title="日本の歴代ランキング順位" aria-label="日本の歴代'.$this->h($rank).'位">('.$this->h($rank).')</span>';
     }
 
     /**

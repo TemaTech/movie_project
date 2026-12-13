@@ -449,6 +449,7 @@ body.content-page { padding-bottom: 40px; }
     margin: 0 auto 24px;
 }
 .series-detail-page .series-metric-note,
+.series-detail-page .series-alltime-note,
 .series-detail-page .series-attr,
 .series-detail-page .content-back-link {
     max-width: 760px;
@@ -534,6 +535,13 @@ body.content-page { padding-bottom: 40px; }
     color: var(--text-secondary);
     font-family: inherit;
     white-space: nowrap;
+}
+.series-alltime-note {
+    color: var(--text-secondary);
+    font-size: .75rem;
+    line-height: 1.4;
+    text-align: right;
+    margin: 0 0 8px;
 }
 .series-metric-note { color: var(--text-secondary); font-size: .85rem; line-height: 1.6; margin: 0 0 20px; }
 .series-attr { color: var(--text-secondary); font-size: .82rem; line-height: 1.7; margin: 24px 0 0; }

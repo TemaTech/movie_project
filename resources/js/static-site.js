@@ -266,9 +266,11 @@ function getPageMovies(rankedMovies) {
     return rankedMovies.slice(start, start + PER_PAGE);
 }
 
-function rankingChip(movie) {
-    if (!movie.rankingPosition) return '';
-    return `<span class="news-trigger-btn series-ranking-chip" title="歴代ランキング">${escapeHtml(String(movie.rankingPosition))}</span>`;
+// ExportsSeriesPages::seriesAllTimeRankHtml と同じ印。シリーズ順位の下に日本の歴代ランキング順位を小さく出す。
+function allTimeRankLabel(movie) {
+    const position = Number(movie.rankingPosition);
+    if (!Number.isInteger(position) || position <= 0) return '';
+    return `<span class="list-rank-alltime" title="日本の歴代ランキング順位" aria-label="日本の歴代${position}位">(${position})</span>`;
 }
 
 // ExportStaticSite::forecastBadgeHtml と同じ印。予想（試算）がある公開中作品だけ。作品ページの予想欄へ飛ぶ。
@@ -334,11 +336,12 @@ function movieRow(movie, isJapan) {
     const upcoming = movie.unreleased ? ' is-upcoming' : '';
     const rankLabel = isSeriesPage() ? seriesRankLabel(movie) : movie.rank;
     const rankClass = isSeriesPage() && seriesRankLabel(movie) === '—' ? ' list-rank-unranked' : '';
+    const allTime = isSeriesPage() ? allTimeRankLabel(movie) : '';
     return `<article class="list-item${medalClass(movie)} ${movie.isActive ? 'active-movie' : ''} ${isJapan ? 'is-japan' : ''}${movie.news?.length ? ' has-news' : ''}${rental}${upcoming}" data-movie-id="${escapeHtml(movie.id)}" role="button" tabindex="0" aria-label="${escapeHtml(movie.title)}の詳細を見る">
         ${isSeriesPage() ? seriesStatusBadge(movie) : (movie.isActive ? '<div class="active-badge-card">公開中</div>' : '')}
         <div class="revenue-bar-bg" style="width: ${barWidth}%;"></div>
         ${bgImage}
-        <div class="list-rank${rankClass}">${rankLabel}</div>
+        <div class="list-rank${rankClass}${allTime ? ' has-alltime' : ''}"><span class="list-rank-num">${rankLabel}</span>${allTime}</div>
         <div class="list-info">
             ${titleLine(movie)}
             ${subtitle}
@@ -447,7 +450,7 @@ document.addEventListener('click', (event) => {
 }, true);
 
 function titleLine(movie) {
-    return `<div class="title-line">${movieTitleHtml(movie)}${newsButton(movie)}${rankingChip(movie)}${forecastChip(movie)}</div>`;
+    return `<div class="title-line">${movieTitleHtml(movie)}${newsButton(movie)}${forecastChip(movie)}</div>`;
 }
 
 function documentTitle() {

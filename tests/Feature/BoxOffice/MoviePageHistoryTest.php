@@ -179,7 +179,7 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString('>2720日<', $html);
         $this->assertStringNotContainsString('公開当日', $html);
         $this->assertStringNotContainsString('公開中と比較', $html);
-        preg_match_all('/<td>2026\/10\/4<\/td>/', $html, $tableDates);
+        preg_match_all('/<th scope="row">2026\/10\/4<\/th>/', $html, $tableDates);
         $this->assertCount(1, $tableDates[0]);
     }
 

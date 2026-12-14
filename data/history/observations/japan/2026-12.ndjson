@@ -27,3 +27,7 @@
 {"key":"jp-tmdb-1146972","observedAt":"2026-12-12T14:09:53+09:00","boxOffice":5500000000,"isActive":false}
 {"key":"jp-tmdb-495925","observedAt":"2026-12-12T14:09:53+09:00","boxOffice":5500000000,"isActive":false}
 {"key":"jp-tmdb-698222","observedAt":"2026-12-12T14:09:53+09:00","boxOffice":5500000000,"isActive":false}
+{"key":"jp-tmdb-1586876","observedAt":"2026-12-14T20:47:57+09:00","boxOffice":19540000000,"isActive":true}
+{"key":"jp-tmdb-1653140","observedAt":"2026-12-14T20:47:57+09:00","boxOffice":10580000000,"isActive":true}
+{"key":"jp-tmdb-1381071","observedAt":"2026-12-14T20:47:57+09:00","boxOffice":6700000000,"isActive":true}
+{"key":"jp-tmdb-771","observedAt":"2026-12-14T20:47:57+09:00","boxOffice":5830000000,"isActive":false}

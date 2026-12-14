@@ -1574,8 +1574,8 @@ XML);
             }
 
             $lines[] = '<tr'.($index === $lastIndex ? ' class="is-latest"' : '').'>'
-                .'<th scope="row">'.$this->h($dayLabel).'</th>'
-                .'<td>'.$this->h($at->format('Y/n/j')).'</td>'
+                .'<th scope="row">'.$this->h($at->format('Y/n/j')).'</th>'
+                .'<td>'.$this->h($dayLabel).'</td>'
                 .'<td class="is-amount">'.$this->h(Insights::formatAmount((int) $row['boxOffice'], $isJapan)).'</td>'
                 .'<td class="is-delta'.$deltaClass.'">'.$this->h($deltaLabel).'</td>'
                 .'</tr>';
@@ -1588,8 +1588,8 @@ XML);
             .'<table class="movie-chart-table">'
             .'<caption>増分は前回発表との差。</caption>'
             .'<thead><tr>'
-            .'<th scope="col">'.($fromRelease ? '公開日数' : '経過日数').'</th>'
             .'<th scope="col">発表日</th>'
+            .'<th scope="col">'.($fromRelease ? '公開日数' : '経過日数').'</th>'
             .'<th scope="col">累計</th>'
             .'<th scope="col">増分</th>'
             .'</tr></thead><tbody>'.$body.'</tbody></table></div>';

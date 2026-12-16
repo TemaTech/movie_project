@@ -1724,13 +1724,14 @@
             "region": "japan",
             "title": "BRAVE HEARTS 海猿",
             "normalizedTitle": "brave hearts 海猿",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 2012,
+            "releaseDate": "2012-07-12",
+            "releaseDatePrecision": "day",
+            "tmdbId": 162006,
             "legacyIds": [
                 "jp_110_8f0006d5",
-                "jp_111_8f0006d5"
+                "jp_111_8f0006d5",
+                "jp_111_2c900d30"
             ],
             "firstSeenAt": "2026-08-15T03:39:49+09:00"
         },
@@ -1891,14 +1892,15 @@
             "region": "japan",
             "title": "名探偵コナン から紅の恋歌",
             "normalizedTitle": "名探偵コナン から紅の恋歌",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 2017,
+            "releaseDate": "2017-04-15",
+            "releaseDatePrecision": "day",
+            "tmdbId": 438058,
             "legacyIds": [
                 "jp_121_e3a2036a",
                 "jp_122_e3a2036a",
-                "jp_123_e3a2036a"
+                "jp_123_e3a2036a",
+                "jp_123_09997c56"
             ],
             "firstSeenAt": "2026-08-15T03:39:52+09:00"
         },
@@ -2165,14 +2167,15 @@
             "region": "japan",
             "title": "猫の恩返し",
             "normalizedTitle": "猫の恩返し",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 2002,
+            "releaseDate": "2002-07-19",
+            "releaseDatePrecision": "day",
+            "tmdbId": 15370,
             "legacyIds": [
                 "jp_136_4f4ee1ef",
                 "jp_137_4f4ee1ef",
-                "jp_139_4f4ee1ef"
+                "jp_139_4f4ee1ef",
+                "jp_139_b46e00f2"
             ],
             "firstSeenAt": "2026-08-15T03:39:56+09:00"
         },
@@ -2213,14 +2216,15 @@
             "region": "japan",
             "title": "劇場版ポケットモンスター 幻のポケモン ルギア爆誕",
             "normalizedTitle": "劇場版ポケットモンスター 幻のポケモン ルギア爆誕",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 1999,
+            "releaseDate": "1999-07-17",
+            "releaseDatePrecision": "day",
+            "tmdbId": 12599,
             "legacyIds": [
                 "jp_141_0d2d8670",
                 "jp_142_0d2d8670",
-                "jp_144_0d2d8670"
+                "jp_144_0d2d8670",
+                "jp_144_87aabcfa"
             ],
             "firstSeenAt": "2026-08-15T03:39:57+09:00"
         },
@@ -2555,16 +2559,17 @@
             "region": "japan",
             "title": "バケモノの子",
             "normalizedTitle": "バケモノの子",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 2015,
+            "releaseDate": "2015-07-11",
+            "releaseDatePrecision": "day",
+            "tmdbId": 315465,
             "legacyIds": [
                 "jp_159_55626a80",
                 "jp_160_55626a80",
                 "jp_161_55626a80",
                 "jp_162_55626a80",
-                "jp_163_55626a80"
+                "jp_163_55626a80",
+                "jp_163_7d472b4c"
             ],
             "firstSeenAt": "2026-08-15T03:40:02+09:00"
         },
@@ -2921,17 +2926,18 @@
             "region": "japan",
             "title": "ビルマの竪琴",
             "normalizedTitle": "ビルマの竪琴",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 1985,
+            "releaseDate": "1985-07-20",
+            "releaseDatePrecision": "day",
+            "tmdbId": 385221,
             "legacyIds": [
                 "jp_171_9c18e2b6",
                 "jp_172_9c18e2b6",
                 "jp_173_9c18e2b6",
                 "jp_174_9c18e2b6",
                 "jp_175_9c18e2b6",
-                "jp_176_9c18e2b6"
+                "jp_176_9c18e2b6",
+                "jp_174_31916796"
             ],
             "firstSeenAt": "2026-08-15T03:40:07+09:00"
         },
@@ -2940,17 +2946,18 @@
             "region": "japan",
             "title": "紅の豚",
             "normalizedTitle": "紅の豚",
-            "releaseYear": null,
-            "releaseDate": null,
-            "releaseDatePrecision": "year",
-            "tmdbId": null,
+            "releaseYear": 1992,
+            "releaseDate": "1992-07-18",
+            "releaseDatePrecision": "day",
+            "tmdbId": 11621,
             "legacyIds": [
                 "jp_171_74ae2ae5",
                 "jp_172_74ae2ae5",
                 "jp_173_74ae2ae5",
                 "jp_174_74ae2ae5",
                 "jp_175_74ae2ae5",
-                "jp_176_74ae2ae5"
+                "jp_176_74ae2ae5",
+                "jp_174_e8411ac5"
             ],
             "firstSeenAt": "2026-08-15T03:40:07+09:00"
         },
@@ -9849,6 +9856,13 @@
         "jp_130_1e63b94b": "jp-tmdb-1381071",
         "jp_132_b98e126b": "jp-tmdb-744",
         "jp_132_28962804": "jp-tmdb-605",
-        "jp_132_9ca90623": "jp-tmdb-558"
+        "jp_132_9ca90623": "jp-tmdb-558",
+        "jp_111_2c900d30": "jp-efaebb7736",
+        "jp_123_09997c56": "jp-310a86cb57",
+        "jp_139_b46e00f2": "jp-2be894f9a2",
+        "jp_144_87aabcfa": "jp-ec426053cb",
+        "jp_163_7d472b4c": "jp-b797065d78",
+        "jp_174_31916796": "jp-272b742033",
+        "jp_174_e8411ac5": "jp-7ae1512ee6"
     }
 }

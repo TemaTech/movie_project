@@ -218,7 +218,7 @@ class FetchJapaneseBoxOffice extends Command
             $currentRank = null;
             $rankBoxOfficeMap = []; // 順位ごとの興行収入を保存
 
-            // 総合ランキングのテーブルを抽出（1-100位と101-200位の両方を取得）
+            // 総合ランキングのテーブルを抽出（1-100位と101位以降の両方を取得）
             $tableContent = $this->extractRankingTables($pageContent);
             if ($tableContent !== null) {
                 $this->info('総合ランキングのテーブルを検出しました');
@@ -539,46 +539,68 @@ class FetchJapaneseBoxOffice extends Command
     }
 
     /**
-     * 総合ランキングのテーブル（1-100位、101-200位）を抽出して連結する
+     * 総合ランキングの見出しにだけ一致する正規表現。
+     *
+     * 「総合ランキング」単独と、「総合ランキング（第1位 - 第100位）」
+     * 「総合ランキング（第101位 - 第250位）」のように順位の範囲が付くものに一致する。
+     * 範囲の末尾の数字（第200位→第250位→第300位など）は決め打ちしない。
+     * 区切り記号（- ‐ – — － 〜 ～ ~）、全角・半角の括弧、空白の揺れも許す。
+     * 「邦画ランキング」「洋画ランキング」など他の見出しには一致しない。
+     */
+    private const OVERALL_RANKING_HEADING_PATTERN =
+        '/^={2,6}[ \t　]*総合ランキング[ \t　]*'
+        .'(?:[（(][ \t　]*第?[ \t　]*\d+[ \t　]*位?[ \t　]*[-‐‑–—―－~〜～][ \t　]*第?[ \t　]*\d+[ \t　]*位?[ \t　]*[）)])?'
+        .'[ \t　]*={2,6}[ \t　]*$/mu';
+
+    /**
+     * 総合ランキングのテーブル（1-100位、101位以降）を抽出して連結する
      */
     private function extractRankingTables(string $pageContent): ?string
     {
         $tables = [];
-        
-        // 取得したい見出しのパターン（順不同でも処理できるよう配慮、ただし基本は上から順）
-        // Wikipediaの記述揺れに対応
-        $targetPatterns = [
-            // 1-100位: "総合ランキング" または "総合ランキング（第1位 - 第100位）"
-            '/={2,3}\s*総合ランキング(?:（第1位 - 第100位）)?\s*={2,3}/u',
-            // 101-200位
-            '/={2,3}\s*総合ランキング（第101位 - 第200位）\s*={2,3}/u',
-        ];
+        $seenTableStarts = [];
 
-        foreach ($targetPatterns as $pattern) {
-            if (preg_match($pattern, $pageContent, $matches, PREG_OFFSET_CAPTURE)) {
-                $headingPos = $matches[0][1];
-                
-                // 見出し以降で最初のwikitable開始を探す
-                $tableStart = strpos($pageContent, '{|', $headingPos);
-                
-                // 見出しから離れすぎている場合は誤検知の可能性があるのでスキップ（例: 2000文字以内）
-                if ($tableStart === false || ($tableStart - $headingPos) > 5000) {
-                    continue;
-                }
+        if (!preg_match_all(self::OVERALL_RANKING_HEADING_PATTERN, $pageContent, $headingMatches, PREG_OFFSET_CAPTURE)) {
+            return null;
+        }
 
-                // 対応する終了マーカー "|}" を見つける
-                // ネストされたテーブルがある場合は考慮が必要だが、ランキング表は通常フラット
-                $tableEnd = strpos($pageContent, '|}', $tableStart);
-                if ($tableEnd === false) {
-                    continue;
-                }
+        // 見出しが出てくる順（1-100位 → 101位以降）に処理する
+        foreach ($headingMatches[0] as [$headingText, $headingPos]) {
+            $headingEnd = $headingPos + strlen($headingText);
 
-                // wikitableクラスを持つか確認
-                $tableStr = substr($pageContent, $tableStart, $tableEnd - $tableStart + 2);
-                if (stripos($tableStr, 'wikitable') !== false) {
-                    $tables[] = $tableStr;
-                    $this->info("テーブルを抽出しました: " . trim($matches[0][0]));
-                }
+            // 見出し以降で最初のwikitable開始を探す
+            $tableStart = strpos($pageContent, '{|', $headingEnd);
+
+            // 見出しから離れすぎている場合は誤検知の可能性があるのでスキップ
+            if ($tableStart === false || ($tableStart - $headingPos) > 5000) {
+                continue;
+            }
+
+            // 表より前に次の見出しがある場合、この見出しの直下に表は無い
+            // （例:「===総合ランキング===」の直下に「====総合ランキング（第1位 - 第100位）====」が続く場合）
+            if (preg_match('/^={2,6}[^=\n].*$/mu', $pageContent, $nextHeading, PREG_OFFSET_CAPTURE, $headingEnd)
+                && $nextHeading[0][1] < $tableStart) {
+                continue;
+            }
+
+            // 同じ表を二重に取り込まない
+            if (isset($seenTableStarts[$tableStart])) {
+                continue;
+            }
+
+            // 対応する終了マーカー "|}" を見つける
+            // ネストされたテーブルがある場合は考慮が必要だが、ランキング表は通常フラット
+            $tableEnd = strpos($pageContent, '|}', $tableStart);
+            if ($tableEnd === false) {
+                continue;
+            }
+
+            // wikitableクラスを持つか確認
+            $tableStr = substr($pageContent, $tableStart, $tableEnd - $tableStart + 2);
+            if (stripos($tableStr, 'wikitable') !== false) {
+                $seenTableStarts[$tableStart] = true;
+                $tables[] = $tableStr;
+                $this->info("テーブルを抽出しました: " . trim($headingText));
             }
         }
 

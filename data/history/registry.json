@@ -2825,7 +2825,8 @@
                 "jp_173_225f2c77",
                 "jp_174_225f2c77",
                 "jp_175_225f2c77",
-                "jp_176_225f2c77"
+                "jp_176_225f2c77",
+                "jp_174_d8ca45cb"
             ],
             "firstSeenAt": "2026-08-15T03:40:05+09:00"
         },
@@ -7628,6 +7629,20 @@
                 "jp_051_004e52b7"
             ],
             "firstSeenAt": "2026-12-08T03:01:01+09:00"
+        },
+        "jp-tmdb-15384": {
+            "key": "jp-tmdb-15384",
+            "region": "japan",
+            "title": "レッドクリフ Part II -未来への最終決戦-",
+            "normalizedTitle": "レッドクリフ part 2 未来への最終決戦",
+            "releaseYear": 2009,
+            "releaseDate": "2009-01-07",
+            "releaseDatePrecision": "day",
+            "tmdbId": 15384,
+            "legacyIds": [
+                "jp_171_142c2bac"
+            ],
+            "firstSeenAt": "2026-12-17T21:11:01+09:00"
         }
     },
     "aliases": {
@@ -9863,6 +9878,8 @@
         "jp_144_87aabcfa": "jp-ec426053cb",
         "jp_163_7d472b4c": "jp-b797065d78",
         "jp_174_31916796": "jp-272b742033",
-        "jp_174_e8411ac5": "jp-7ae1512ee6"
+        "jp_174_e8411ac5": "jp-7ae1512ee6",
+        "jp_171_142c2bac": "jp-tmdb-15384",
+        "jp_174_d8ca45cb": "jp-tmdb-1314481"
     }
 }

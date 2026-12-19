@@ -65,8 +65,15 @@ function newsTrigger(movie) {
     return `<button type="button" class="news-trigger-btn" data-open-news="${escapeHtml(movie.key)}" aria-label="${escapeHtml(movie.title)}の興行収入ニュース">News</button>`;
 }
 
+// 予想（試算）がある作品だけ、作品ページの予想欄（#forecast）へ飛ぶ印。ExportStaticSite::attachNowForecastBadges
+function forecastTrigger(movie) {
+    const href = movie.forecastBadge?.href;
+    if (!href) return '';
+    return `<a class="news-trigger-btn forecast-chip" href="${escapeHtml(href)}">${escapeHtml(movie.forecastBadge.label || '最終予想')}</a>`;
+}
+
 function titleActions(movie) {
-    return `<span class="now-actions">${newsTrigger(movie)}${modalTrigger(movie)}</span>`;
+    return `<span class="now-actions">${forecastTrigger(movie)}${newsTrigger(movie)}${modalTrigger(movie)}</span>`;
 }
 
 function nextMilestoneText(movie) {

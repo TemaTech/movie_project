@@ -487,7 +487,6 @@ class SeoExportTest extends TestCase
             'https://mubiran.com/japan/',
             'https://mubiran.com/now/',
             'https://mubiran.com/now/global/',
-            'https://mubiran.com/feed.xml',
             'https://mubiran.com/about/',
             'https://mubiran.com/privacy/',
             'https://mubiran.com/movies/tmdb-299534/',
@@ -500,7 +499,9 @@ class SeoExportTest extends TestCase
         $this->assertSame('2026-08-31T21:00:00+09:00', $entries['https://mubiran.com/japan/']);
         $this->assertSame('2026-09-15T12:00:00+09:00', $entries['https://mubiran.com/now/']);
         $this->assertSame('2026-10-28T03:00:00+09:00', $entries['https://mubiran.com/now/global/']);
-        $this->assertSame('2026-10-20T03:00:00+09:00', $entries['https://mubiran.com/feed.xml']);
+        // feed.xml はページではないので sitemap.xml に載せない。
+        $this->assertArrayNotHasKey('https://mubiran.com/feed.xml', $entries);
+        $this->assertStringNotContainsString('feed.xml', $xml);
         $this->assertNull($entries['https://mubiran.com/about/']);
         $this->assertNull($entries['https://mubiran.com/privacy/']);
         $this->assertSame('2026-10-28T03:00:00+09:00', $entries['https://mubiran.com/movies/tmdb-299534/']);

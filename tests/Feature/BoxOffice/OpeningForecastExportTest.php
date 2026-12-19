@@ -70,6 +70,73 @@ class OpeningForecastExportTest extends TestCase
         $this->assertStringNotContainsString('movie-forecast', $this->moviePageHtml($command, $japan[0]));
     }
 
+    public function test_forecast_movie_page_title_and_description_mention_forecast_without_amounts(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-13 12:00', 'Asia/Tokyo'));
+        $command = $this->app->make(ExportStaticSite::class);
+        $japan = $this->japan();
+        $this->attach($command, $japan, $this->writeConfig('2027-03-31'));
+
+        $html = $this->moviePageHtml($command, $japan[2]);
+        $title = $this->tagText($html, '#<title>([^<]*)</title>#u');
+        $description = $this->tagText($html, '#<meta name="description" content="([^"]*)">#u');
+
+        $this->assertSame('対象作品 の興行収入 10.0億円・最終予想・推移 | 日本ランキング第3位 - MUBIRAN', $title);
+        $this->assertStringContainsString('最終予想・推移', $description);
+        $this->assertStringStartsWith('対象作品の日本興収は10.0億円（日本ランキング第3位）。', $description);
+        // 予想額（試算 約40〜80億円）は title・description に入れない。公式の数字と誤解されないため
+        foreach (['40', '60', '80', '〜', '見込み'] as $forecastBit) {
+            $this->assertStringNotContainsString($forecastBit, $title, $forecastBit);
+            $this->assertStringNotContainsString($forecastBit, $description, $forecastBit);
+        }
+        // og / twitter も同じ文言
+        $this->assertStringContainsString('<meta property="og:title" content="'.htmlspecialchars($title, ENT_QUOTES).'">', $html);
+        $this->assertStringContainsString('<meta property="og:description" content="'.htmlspecialchars($description, ENT_QUOTES).'">', $html);
+        $this->assertStringContainsString('<meta name="twitter:title" content="'.htmlspecialchars($title, ENT_QUOTES).'">', $html);
+        // リンク先の予想欄がある
+        $this->assertStringContainsString('id="forecast"', $html);
+
+        // 予想が無い作品の title・description は変えない
+        $other = $this->moviePageHtml($command, $japan[0]);
+        $this->assertSame('上位作品 の興行収入 90.0億円 | 日本ランキング第1位 - MUBIRAN', $this->tagText($other, '#<title>([^<]*)</title>#u'));
+        $this->assertStringNotContainsString('最終予想', $other);
+        $this->assertStringNotContainsString('推移（', $this->tagText($other, '#<meta name="description" content="([^"]*)">#u'));
+    }
+
+    public function test_now_page_links_forecast_movies_to_the_forecast_section(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-13 12:00', 'Asia/Tokyo'));
+        $command = $this->app->make(ExportStaticSite::class);
+        $japan = $this->japan();
+        $this->attach($command, $japan, $this->writeConfig('2027-03-31'));
+
+        $insights = [
+            'board' => [
+                ['key' => 'jp-target', 'slug' => 'jp-target', 'title' => '対象作品', 'delta' => 300_000_000, 'deltaLabel' => '+3.0億円', 'revenueLabel' => '10.0億円', 'boxOffice' => 1_000_000_000],
+                ['key' => 'jp-b', 'slug' => 'jp-b', 'title' => '中位作品', 'delta' => 100_000_000, 'deltaLabel' => '+1.0億円', 'revenueLabel' => '50.0億円', 'boxOffice' => 5_000_000_000],
+                ['key' => 'jp-a', 'slug' => 'jp-a', 'title' => '上位作品', 'delta' => null, 'revenueLabel' => '90.0億円', 'boxOffice' => 9_000_000_000],
+            ],
+            'today' => [],
+            'milestones' => [],
+        ];
+        $method = new ReflectionMethod(ExportStaticSite::class, 'attachNowForecastBadges');
+        $insights = $method->invoke($command, $insights);
+
+        // now-playing.json（JS 描画）に渡る印。予想がある作品だけ
+        $this->assertSame(['label' => '最終予想', 'href' => '/movies/jp-target/#forecast'], $insights['board'][0]['forecastBadge']);
+        $this->assertArrayNotHasKey('forecastBadge', $insights['board'][1]);
+        $this->assertArrayNotHasKey('forecastBadge', $insights['board'][2]);
+
+        // JS 無効時・検索エンジン向けの静的 HTML にも出る
+        $static = (new ReflectionMethod(ExportStaticSite::class, 'nowStaticHtml'))->invoke($command, $insights + ['disclaimer' => ''], false);
+        $this->assertSame(1, substr_count($static, 'href="/movies/jp-target/#forecast"'));
+        $this->assertStringContainsString('<a class="ranking-static-forecast" href="/movies/jp-target/#forecast">最終予想</a>', $static);
+        $this->assertStringNotContainsString('/movies/jp-a/#forecast', $static);
+        $this->assertStringNotContainsString('/movies/jp-b/#forecast', $static);
+        // リンク先の id="forecast" がある
+        $this->assertStringContainsString('id="forecast"', $this->moviePageHtml($command, $japan[2]));
+    }
+
     public function test_expired_forecast_is_not_rendered(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-04-01 00:00:01', 'Asia/Tokyo'));
@@ -320,6 +387,13 @@ class OpeningForecastExportTest extends TestCase
                 ],
             ]));
         }
+    }
+
+    private function tagText(string $html, string $pattern): string
+    {
+        $this->assertSame(1, preg_match($pattern, $html, $m), $pattern);
+
+        return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
     /** 予想欄のうち、畳んでいない（最初から見えている）部分。 */

@@ -94,6 +94,9 @@ class ExportStaticSite extends Command
     /** 作品ページの meta description の目安（日本語）。事実部分は切らず、あらすじだけ残りの枠に入れる。 */
     private const MOVIE_META_DESCRIPTION_LIMIT = 120;
 
+    /** 予想欄がある作品ページの title・description に足す言葉。予想額は入れない。 */
+    private const FORECAST_SEO_LABEL = '最終予想・推移';
+
     private const CHART_DOT_RADIUS = 3.2;
 
     private const CHART_DOT_LAST_RADIUS = 4.4;
@@ -151,6 +154,7 @@ class ExportStaticSite extends Command
         [$global, $globalInsights] = $this->attachInsights('global', $global, $history);
         [$japan, $japanInsights] = $this->attachInsights('japan', $japan, $history);
         $this->attachForecasts($japan);
+        $japanInsights = $this->attachNowForecastBadges($japanInsights);
 
         $this->activeSeries = [
             'global' => $this->buildActiveSeries($globalInsights, false),
@@ -250,7 +254,7 @@ class ExportStaticSite extends Command
         $this->exportTrustPages($output);
         $this->exportNowPage($output, $globalInsights, $japanInsights, $nowJapanUpdatedAt);
         $this->exportJapanRankingPage($output, $japan, $japanLastUpdated);
-        $feedLastmod = $this->exportFeed(
+        $this->exportFeed(
             $output,
             $this->feedCandidates(
                 $globalInsights,
@@ -276,7 +280,6 @@ class ExportStaticSite extends Command
                 $this->seriesSitemapEntries($japanBrands),
                 $this->seriesSitemapEntries($worldBrands),
             ),
-            $feedLastmod,
         );
         File::put($output.'/index.html', $this->indexHtml('/', $global, $globalLastUpdated));
 
@@ -906,6 +909,7 @@ TXT;
                 'releaseDate' => $insight['releaseDate'] ?? ($movie['releaseDate'] ?? null),
                 'releaseDatePrecision' => $insight['releaseDatePrecision'] ?? ($movie['releaseDatePrecision'] ?? null),
                 'grossIncreasedAt' => $insight['lastIncreaseAt'] ?? null,
+                'dataChangedAt' => $this->observedDataChangedAt($observationsByKey[$canonical] ?? []),
             ];
         }
 
@@ -1170,7 +1174,7 @@ TXT;
         }
 
         foreach ($catalogs as $catalog) {
-            $catalogLastmod = $this->seriesCatalogLastmod($catalog);
+            $catalogLastmod = $this->seriesLastmodFallback($catalog);
             foreach ($catalog['series'] ?? [] as $series) {
                 if (! is_array($series) || empty($series['path']) || empty($series['indexable']) || ! SeriesCatalog::hasListedFilms($series)) {
                     continue;
@@ -1195,7 +1199,8 @@ TXT;
     }
 
     /**
-     * 書き出し済みでインデックス可能なページだけを RSS 2.0 で載せる。返り値は最新項目の日時（sitemap の lastmod 用）。
+     * 書き出し済みでインデックス可能なページだけを RSS 2.0 で載せる。返り値は最新項目の日時。
+     * feed.xml 自体は sitemap.xml には載せない（ページではないため）。
      *
      * @param  list<array{path: string, date: ?string, kind: string, note: string}>  $candidates
      */
@@ -1274,7 +1279,7 @@ XML);
     }
 
     /**
-     * sitemap.xml / feed.xml 用に、URL のパス部分だけを UTF-8 でパーセントエンコードする。
+     * sitemap.xml / feed.xml / canonical・og:url・JSON-LD 用に、URL のパス部分だけを UTF-8 でパーセントエンコードする。
      * スキーム・ホストと「/」はそのまま。すでに %XX になっている箇所は触らないので二重エンコードしない。
      * 「%」の後ろが16進2桁でないときだけ %25 にする。ASCII の安全な文字だけの URL は変わらない。
      */
@@ -1314,7 +1319,8 @@ XML);
         if ($robots === null || str_contains(strtolower($robots), 'noindex')) {
             return null;
         }
-        if ($attr('/<link rel="canonical" href="([^"]*)"/u') !== $baseUrl.$path) {
+        // canonical は sitemap.xml と同じパーセントエンコード表記で出している。
+        if ($attr('/<link rel="canonical" href="([^"]*)"/u') !== $this->encodeUrlPath($baseUrl.$path)) {
             return null;
         }
         $title = trim((string) $attr('/<title>([^<]*)<\/title>/u'));
@@ -2711,7 +2717,6 @@ XML);
         array $globalInsights = [],
         array $japanInsights = [],
         array $seriesUrls = [],
-        ?string $feedLastmod = null,
     ): void {
         $baseUrl = rtrim(config('app.url'), '/');
         $moviesById = $this->moviesById($global, $japan, $boardOnly);
@@ -2736,11 +2741,6 @@ XML);
             'lastmod' => $this->nowUpdatedAt($globalInsights, $moviesById, $globalLastUpdated),
             'changefreq' => 'daily',
             'priority' => '0.8',
-        ], [
-            'loc' => "{$baseUrl}/feed.xml",
-            'lastmod' => $feedLastmod ?? $this->feedLastmod($globalInsights, $japanInsights),
-            'changefreq' => 'daily',
-            'priority' => '0.4',
         ], [
             'loc' => "{$baseUrl}/about/",
             'lastmod' => null,
@@ -2887,6 +2887,56 @@ XML);
     }
 
     /**
+     * 記録した興収の値が最後に変わった観測日時。一度も変わっていなければ最初の観測日時（その時点から同じ値）。
+     * DB の last_updated は取得のたびに更新されるので、数値が変わったかどうかはこちらで判断する。
+     *
+     * @param  list<array<string, mixed>>  $observations
+     */
+    private function observedDataChangedAt(array $observations): ?string
+    {
+        $rows = array_values(array_filter(
+            $observations,
+            fn (mixed $row): bool => is_array($row) && is_string($row['observedAt'] ?? null) && $row['observedAt'] !== '',
+        ));
+        usort($rows, fn (array $a, array $b): int => strcmp((string) $a['observedAt'], (string) $b['observedAt']));
+
+        $changedAt = null;
+        $previous = null;
+        foreach ($rows as $row) {
+            $amount = (int) ($row['boxOffice'] ?? 0);
+            if ($previous === null || $amount !== $previous) {
+                $changedAt = (string) $row['observedAt'];
+            }
+            $previous = $amount;
+        }
+
+        return $changedAt;
+    }
+
+    /**
+     * シリーズ・ブランドページ（feed の pubDate、sitemap の lastmod、JSON-LD の dateModified）に使う、
+     * 作品の数値が最後に変わった日時。興収が増えた日、無ければ記録上で値が変わった日（変わっていなければ最初の記録日）。
+     * DB の updatedAt（取得のたびに更新される）は使わない。記録が無い作品は null。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function movieDataChangedTimestamp(array $movie): ?string
+    {
+        $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
+        foreach ([
+            $history['grossIncreasedAt'] ?? null,
+            $history['dataChangedAt'] ?? null,
+        ] as $raw) {
+            $at = $this->clampAtomTimestamp($this->atomTimestamp($raw));
+            if ($at !== null) {
+                return $at;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  ...$groups
      * @return array<string, array<string, mixed>>
      */
@@ -2967,37 +3017,6 @@ XML);
     }
 
     /**
-     * @param  array<string, mixed>  $globalInsights
-     * @param  array<string, mixed>  $japanInsights
-     */
-    private function feedLastmod(array $globalInsights, array $japanInsights): ?string
-    {
-        $dates = [];
-        foreach (array_merge($japanInsights['today'] ?? [], $globalInsights['today'] ?? []) as $movie) {
-            if (! is_array($movie)) {
-                continue;
-            }
-            $dates[] = $movie['lastChangeAt'] ?? $movie['lastObservedAt'] ?? null;
-        }
-        foreach (array_merge($japanInsights['milestones'] ?? [], $globalInsights['milestones'] ?? []) as $milestone) {
-            if (! is_array($milestone)) {
-                continue;
-            }
-            $dates[] = $milestone['reachedAt'] ?? null;
-        }
-
-        $latest = null;
-        foreach ($dates as $raw) {
-            $at = $this->atomTimestamp($raw);
-            if ($at !== null && ($latest === null || strcmp($at, $latest) > 0)) {
-                $latest = $at;
-            }
-        }
-
-        return $latest;
-    }
-
-    /**
      * 世界ページの revenueYen は固定レートの円換算であり、日本興収ではない。スニペットには出さない。
      *
      * @param  array<string, mixed>  $movie
@@ -3038,6 +3057,7 @@ XML);
         ?string $releaseDate,
         string $overview,
         array $knownIds,
+        bool $hasForecast = false,
     ): string {
         $market = $isJapan ? '日本興収' : '世界興収';
         $rankLabel = $isJapan ? '日本ランキング' : '世界ランキング';
@@ -3058,6 +3078,10 @@ XML);
         $asOf = $this->formatRankingDate($this->movieAsOfTimestamp($movie));
         if ($asOf !== null) {
             $lead .= $asOf.'時点。';
+        }
+
+        if ($hasForecast) {
+            $lead .= self::FORECAST_SEO_LABEL.'（ムビランの試算）を掲載。';
         }
 
         $sibling = $this->siblingDescriptionClause($movie, $isJapan, $knownIds);
@@ -3141,7 +3165,7 @@ XML);
         $baseUrl = rtrim(config('app.url'), '/');
         $detail = $this->loadExportedDetail($output, $movie['id']) ?? [];
         $slug = $this->movieSlug($movie['id']);
-        $pageUrl = "{$baseUrl}/movies/{$slug}/";
+        $pageUrl = $this->encodeUrlPath("{$baseUrl}/movies/{$slug}/");
         $homeUrl = $baseUrl.($isJapan ? '/japan/' : '/');
         $siblingPath = $this->siblingMoviePath($movie, $isJapan, $knownIds);
         $siblingUrl = $siblingPath ? $baseUrl.$siblingPath : null;
@@ -3159,9 +3183,12 @@ XML);
         $rankLabel = $isJapan ? '日本ランキング' : '世界ランキング';
         $rankValue = $this->formatRankValue($movie['rank'] ?? null);
         $titleQualifier = $this->movieSeoTitleQualifier($movie, $isJapan, $rankLabel, $rankValue);
-        $pageTitle = "{$title} の興行収入 {$movie['revenue']} | {$titleQualifier} - MUBIRAN";
+        // 予想欄がある作品だけ「最終予想・推移」を足す。予想額は公式の数字と誤解されないよう title・description に入れない。
+        $hasForecast = $this->movieHasForecast($movie, $isJapan);
+        $forecastTitleBit = $hasForecast ? '・'.self::FORECAST_SEO_LABEL : '';
+        $pageTitle = "{$title} の興行収入 {$movie['revenue']}{$forecastTitleBit} | {$titleQualifier} - MUBIRAN";
         $robots = SeriesCatalog::movieIsIndexable($movie) ? 'index, follow' : 'noindex, follow';
-        $description = $this->movieMetaDescription($movie, $isJapan, $title, $releaseDate, $overview, $knownIds);
+        $description = $this->movieMetaDescription($movie, $isJapan, $title, $releaseDate, $overview, $knownIds, $hasForecast);
 
         $keywords = implode(',', array_filter([
             $title,
@@ -3441,6 +3468,41 @@ HTML;
     }
 
     /**
+     * 作品ページに予想欄（id="forecast"）が出るか。movieForecastHtml と同じ条件。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function movieHasForecast(array $movie, bool $isJapan): bool
+    {
+        return $isJapan && is_array($this->forecasts[(string) ($movie['id'] ?? '')] ?? null);
+    }
+
+    /**
+     * /now/ の作品欄から作品ページの予想欄へ飛ぶ印を、予想がある作品にだけ付ける。
+     * now-playing.json（JS 描画）と静的 HTML の両方がこの forecastBadge を使う。
+     *
+     * @param  array<string, mixed>  $insights
+     * @return array<string, mixed>
+     */
+    private function attachNowForecastBadges(array $insights): array
+    {
+        foreach (['board', 'today', 'milestones'] as $bucket) {
+            foreach (is_array($insights[$bucket] ?? null) ? $insights[$bucket] : [] as $index => $item) {
+                $key = is_array($item) ? (string) ($item['slug'] ?? $item['key'] ?? '') : '';
+                if ($key === '' || ! is_array($this->forecasts[$key] ?? null)) {
+                    continue;
+                }
+                $insights[$bucket][$index]['forecastBadge'] = [
+                    'label' => '最終予想',
+                    'href' => '/movies/'.$this->movieSlug($key).'/#forecast',
+                ];
+            }
+        }
+
+        return $insights;
+    }
+
+    /**
      * 作品ページの「最終興行収入はどこまで伸びる？」欄。予想が無い作品は空文字。
      * 見えるのは見出し・結論の1行・グラフ・注記1行だけ。計算方法と出典は <details> に畳む。
      *
@@ -3561,7 +3623,7 @@ HTML;
     }
 
     /**
-     * /japan/ の行に付ける短い印。予想がある作品だけ。
+     * /japan/ の行と /now/ の作品欄（JS 無効時の静的 HTML）に付ける短い印。予想がある作品だけ。
      *
      * @param  array<string, mixed>  $movie
      */
@@ -3653,7 +3715,7 @@ HTML;
         string $robots = 'index, follow',
     ): string {
         $baseUrl = rtrim(config('app.url'), '/');
-        $canonical = $baseUrl.$path;
+        $canonical = $this->encodeUrlPath($baseUrl.$path);
         $ogImage = $baseUrl.'/images/android-chrome-512x512.png';
         $styles = $this->viteStyles();
 
@@ -4430,7 +4492,7 @@ HTML;
             .$this->nowPosterDiv($movie, 'now-hero-poster')
             .'<div class="now-hero-body">'
             .'<p class="now-hero-tag">今いちばん伸びている</p>'
-            .'<div class="now-hero-title-row"><h2 class="now-hero-title">'.$this->nowTitleLink($movie).'</h2></div>'
+            .'<div class="now-hero-title-row"><h2 class="now-hero-title">'.$this->nowTitleLink($movie).'</h2>'.$this->forecastBadgeHtml($movie).'</div>'
             .'<p class="now-hero-delta">'.$this->h((string) ($movie['deltaLabel'] ?? '')).'<small>'.$deltaSmall.'</small></p>'
             .$this->nowPeriodLine($movie)
             .'<div class="now-hero-stats">'.$stats.'</div>'
@@ -4461,7 +4523,7 @@ HTML;
         return '<article class="now-card"'.($href !== '' ? ' data-movie-id="'.$this->h((string) ($movie['key'] ?? '')).'"' : '').'>'
             .$this->nowPosterDiv($movie, 'now-poster')
             .'<div class="now-card-body">'
-            .'<div class="now-card-top"><h3 class="now-title">'.$this->nowTitleLink($movie).'</h3></div>'
+            .'<div class="now-card-top"><h3 class="now-title">'.$this->nowTitleLink($movie).'</h3>'.$this->forecastBadgeHtml($movie).'</div>'
             .'<p class="now-card-delta">'.$this->h((string) ($movie['deltaLabel'] ?? '')).$deltaSmall.'</p>'
             .$this->nowPeriodLine($movie)
             .'<div class="now-card-stats">'
@@ -4495,7 +4557,7 @@ HTML;
         return '<li class="now-waiting-row" data-movie-id="'.$this->h((string) ($movie['key'] ?? '')).'">'
             .$this->nowPosterDiv($movie, 'now-waiting-poster')
             .'<div class="now-waiting-body">'
-            .'<div class="now-waiting-title-row"><span class="now-waiting-title">'.$this->nowTitleLink($movie).'</span></div>'
+            .'<div class="now-waiting-title-row"><span class="now-waiting-title">'.$this->nowTitleLink($movie).'</span>'.$this->forecastBadgeHtml($movie).'</div>'
             .'<span class="now-waiting-meta">'.$this->h(implode('・', $meta)).'</span>'
             .'</div>'
             .'<span class="now-waiting-status">次の発表待ち</span>'
@@ -4634,7 +4696,7 @@ HTML;
     private function indexMeta(string $path, array $rankingMovies = [], ?string $rankingUpdated = null, ?array $nowPayload = null): array
     {
         $baseUrl = rtrim(config('app.url'), '/');
-        $canonical = $baseUrl.($path === '/' ? '/' : rtrim($path, '/').'/');
+        $canonical = $this->encodeUrlPath($baseUrl.($path === '/' ? '/' : rtrim($path, '/').'/'));
         $isNowGlobal = $path === '/now/global' || $path === '/now/global/';
         $isNow = str_starts_with($path, '/now');
         $isJapanRanking = $path === '/japan' || $path === '/japan/';

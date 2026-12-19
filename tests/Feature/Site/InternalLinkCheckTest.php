@@ -48,6 +48,39 @@ class InternalLinkCheckTest extends TestCase
         $this->assertTrue(InternalLinkChecker::targetExists($this->dir, '/series/%E5%90%8D%E6%8E%A2%E5%81%B5%E3%82%B3%E3%83%8A%E3%83%B3/'));
     }
 
+    public function test_html_escaped_ampersands_and_japanese_paths_are_not_reported_as_broken(): void
+    {
+        $clean = $this->dir.'-entities';
+        mkdir($clean.'/series/global/Lilo-&-Stitch-Live-Action-Collection', 0777, true);
+        mkdir($clean.'/series/global/ミッション:インポッシブル-シリーズ', 0777, true);
+        mkdir($clean.'/series/名探偵コナン', 0777, true);
+        file_put_contents($clean.'/series/global/Lilo-&-Stitch-Live-Action-Collection/index.html', '<p>ok</p>');
+        file_put_contents($clean.'/series/global/ミッション:インポッシブル-シリーズ/index.html', '<p>ok</p>');
+        file_put_contents($clean.'/series/名探偵コナン/index.html', '<p>ok</p>');
+        // 書き出し側は href を htmlspecialchars するので & は &amp; になる
+        file_put_contents($clean.'/index.html', implode('', [
+            '<a href="/series/global/Lilo-&amp;-Stitch-Live-Action-Collection/">lilo</a>',
+            '<a href="/series/global/Lilo-&#38;-Stitch-Live-Action-Collection/#films">lilo2</a>',
+            '<a href="/series/global/ミッション:インポッシブル-シリーズ/">mi</a>',
+            '<a href="/series/名探偵コナン/?from=top#list">conan</a>',
+            '<a href="/series/%E5%90%8D%E6%8E%A2%E5%81%B5%E3%82%B3%E3%83%8A%E3%83%B3/">conan2</a>',
+            '<a href="/series/global/Missing-&amp;-Gone/">missing</a>',
+        ]));
+        try {
+            $result = InternalLinkChecker::scan($clean);
+            $this->assertSame(['/series/global/Missing-&-Gone/'], array_column($result['missing'], 'href'));
+
+            $this->assertSame('/series/global/Lilo-&-Stitch-Live-Action-Collection/', InternalLinkChecker::pathFromHref('/series/global/Lilo-&amp;-Stitch-Live-Action-Collection/'));
+            $this->assertSame('/series/global/ミッション:インポッシブル-シリーズ/', InternalLinkChecker::pathFromHref('/series/global/ミッション:インポッシブル-シリーズ/'));
+            $this->assertSame('/series/名探偵コナン/', InternalLinkChecker::pathFromHref('/series/名探偵コナン/?a=1&amp;b=2#x'));
+            $this->assertNull(InternalLinkChecker::pathFromHref('#top'));
+            $this->assertNull(InternalLinkChecker::pathFromHref('?page=2'));
+            $this->assertNull(InternalLinkChecker::pathFromHref('//cdn.example/x'));
+        } finally {
+            $this->removeDirectory($clean);
+        }
+    }
+
     public function test_command_warns_without_failing(): void
     {
         $this->artisan('site:check-internal-links', ['--output' => $this->dir])

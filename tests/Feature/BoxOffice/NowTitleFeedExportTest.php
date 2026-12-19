@@ -301,8 +301,9 @@ class NowTitleFeedExportTest extends TestCase
                 ['id' => 'jp-tmdb-1', 'releaseDate' => '2026-10-01', 'pageHistory' => ['grossIncreasedAt' => '2026-12-01T09:00:00+09:00']],
             ]],
             ['slug' => 'b', 'path' => '/series/b/', 'indexable' => false, 'films' => [['id' => 'x', 'releaseDate' => '2020-01-01']]],
+            // updatedAt（DB の取得日時。毎回のビルドで新しくなる）ではなく、記録上で数値が変わった日を使う。
             ['slug' => 'c', 'path' => '/series/c/', 'indexable' => true, 'films' => [
-                ['id' => 'y', 'releaseDate' => '2020-01-01', 'updatedAt' => '2026-11-01T00:00:00+09:00'],
+                ['id' => 'y', 'releaseDate' => '2020-01-01', 'updatedAt' => '2026-12-05T03:00:00+09:00', 'pageHistory' => ['grossIncreasedAt' => null, 'dataChangedAt' => '2026-11-01T00:00:00+09:00']],
             ]],
         ]];
 
@@ -328,6 +329,95 @@ class NowTitleFeedExportTest extends TestCase
         $this->assertSame('series-now', $byPath['/series/a/']['kind']);
         $this->assertSame('series', $byPath['/series/c/']['kind']);
         $this->assertSame('2026-11-01T00:00:00+09:00', $byPath['/series/c/']['date']);
+    }
+
+    public function test_unchanged_world_series_keep_their_old_date_instead_of_the_build_time(): void
+    {
+        // ビルド時点。DB の updatedAt（last_updated）は取得のたびにこの時刻へ更新される。
+        $build = '2026-12-19T12:24:35+09:00';
+        Carbon::setTestNow(Carbon::parse($build));
+        $old = fn (string $id, ?string $changedAt) => [
+            'id' => $id,
+            'releaseDate' => '2012-10-26',
+            'updatedAt' => $build,
+            'pageHistory' => ['grossIncreasedAt' => null, 'dataChangedAt' => $changedAt],
+        ];
+        $world = ['region' => 'global', 'indexPath' => '/series/global/', 'retrievedAt' => null, 'series' => [
+            ['slug' => '007', 'path' => '/series/global/007-シリーズ/', 'indexable' => true, 'films' => [
+                $old('tmdb-37724', '2026-08-15T03:40:40+09:00'),
+                $old('tmdb-206647', '2026-08-15T03:40:40+09:00'),
+            ]],
+            ['slug' => 'avengers', 'path' => '/series/global/アベンジャーズ-シリーズ/', 'indexable' => true, 'films' => [
+                $old('tmdb-299534', '2026-09-02T03:40:40+09:00'),
+            ]],
+            // 本当に数値が増えたシリーズ
+            ['slug' => 'zootopia', 'path' => '/series/global/zootopia/', 'indexable' => true, 'films' => [
+                $old('tmdb-269149', '2026-08-15T03:40:40+09:00'),
+                ['id' => 'tmdb-1084242', 'releaseDate' => '2025-11-26', 'updatedAt' => $build, 'pageHistory' => ['grossIncreasedAt' => '2026-12-18T21:00:00+09:00']],
+            ]],
+            // ランキング外の作品だけで記録が無いシリーズは、他のシリーズの日付を借りない
+            ['slug' => 'extras', 'path' => '/series/global/extras/', 'indexable' => true, 'films' => [
+                ['id' => 'tmdb-1', 'releaseDate' => '1990-01-01', 'updatedAt' => $build],
+            ]],
+        ]];
+        $brands = ['region' => 'global', 'kind' => 'brand', 'indexPath' => '/series/global/brand/', 'retrievedAt' => null, 'series' => [
+            ['slug' => 'mcu', 'path' => '/series/global/brand/mcu/', 'indexable' => true, 'films' => [
+                $old('tmdb-299534', '2026-09-02T03:40:40+09:00'),
+            ]],
+        ]];
+
+        $candidates = $this->invoke('feedCandidates', [], [], [], [$world, $brands], null, null);
+        $dates = [];
+        foreach ($candidates as $candidate) {
+            $dates[$candidate['path']] = $candidate['date'];
+        }
+
+        $this->assertSame('2026-08-15T03:40:40+09:00', $dates['/series/global/007-シリーズ/']);
+        $this->assertSame('2026-09-02T03:40:40+09:00', $dates['/series/global/アベンジャーズ-シリーズ/']);
+        $this->assertSame('2026-09-02T03:40:40+09:00', $dates['/series/global/brand/mcu/']);
+        $this->assertSame('2026-12-18T21:00:00+09:00', $dates['/series/global/zootopia/']);
+        $this->assertNull($dates['/series/global/extras/']);
+        $this->assertNotContains(Carbon::parse($build)->toAtomString(), $dates);
+
+        // 書き出した feed では、本当に増えたシリーズが先頭に来る
+        $dir = $this->makeOutputDir();
+        foreach (array_keys($dates) as $path) {
+            $this->writePage($dir, $path, $path.' | MUBIRAN', '説明');
+        }
+        $this->invoke('exportFeed', $dir, $candidates);
+        $feed = $this->parseFeed((string) file_get_contents($dir.'/feed.xml'));
+        $this->assertSame('https://mubiran.com/series/global/zootopia/', (string) $feed->channel->item[0]->link);
+        $this->assertSame('Fri, 18 Dec 2026 21:00:00 +0900', (string) $feed->channel->item[0]->pubDate);
+        $pubDates = [];
+        foreach ($feed->channel->item as $item) {
+            $pubDates[] = (string) $item->pubDate;
+        }
+        $this->assertNotContains('Sat, 19 Dec 2026 12:24:35 +0900', $pubDates);
+        $this->assertCount(4, $pubDates, '日付の無いシリーズは載せない');
+    }
+
+    public function test_observed_data_changed_at_is_the_last_value_change_or_the_first_record(): void
+    {
+        $row = fn (string $at, int $amount, bool $correction = false) => array_filter([
+            'observedAt' => $at,
+            'boxOffice' => $amount,
+            'correction' => $correction ?: null,
+        ], fn ($value) => $value !== null);
+
+        // 一度も変わっていない → 最初の記録日（取得のたびに新しくならない）
+        $this->assertSame('2026-08-15T03:40:40+09:00', $this->invoke('observedDataChangedAt', [
+            $row('2026-09-01T03:00:00+09:00', 100),
+            $row('2026-08-15T03:40:40+09:00', 100),
+            $row('2026-12-19T03:00:00+09:00', 100),
+        ]));
+        // 値が変わった最後の日（下方修正も数値の変更として扱う）
+        $this->assertSame('2026-10-01T03:00:00+09:00', $this->invoke('observedDataChangedAt', [
+            $row('2026-08-15T03:40:40+09:00', 100),
+            $row('2026-09-01T03:00:00+09:00', 120),
+            $row('2026-10-01T03:00:00+09:00', 110, true),
+            $row('2026-12-19T03:00:00+09:00', 110),
+        ]));
+        $this->assertNull($this->invoke('observedDataChangedAt', []));
     }
 
     /**
@@ -375,7 +465,8 @@ class NowTitleFeedExportTest extends TestCase
         string $robots = 'index, follow',
         ?string $canonical = null,
     ): void {
-        $canonical ??= 'https://mubiran.com'.$path;
+        // 書き出し側と同じく、canonical はパーセントエンコード表記。
+        $canonical ??= 'https://mubiran.com'.implode('/', array_map('rawurlencode', explode('/', $path)));
         mkdir($dir.$path, 0777, true);
         file_put_contents($dir.$path.'index.html', <<<HTML
 <!doctype html>

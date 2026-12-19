@@ -50,6 +50,7 @@ trait ExportsSeriesPages
     {
         $baseUrl = rtrim(config('app.url'), '/');
         $lastmod = $this->seriesCatalogLastmod($catalog);
+        $seriesFallback = $this->seriesLastmodFallback($catalog);
         $entries = [[
             'loc' => $baseUrl.($catalog['indexPath'] ?? '/series/'),
             'lastmod' => $lastmod,
@@ -63,7 +64,7 @@ trait ExportsSeriesPages
             }
             $entries[] = [
                 'loc' => $baseUrl.$series['path'],
-                'lastmod' => $this->seriesLastmod($series, $lastmod),
+                'lastmod' => $this->seriesLastmod($series, $seriesFallback),
                 'changefreq' => 'weekly',
                 'priority' => '0.5',
             ];
@@ -129,7 +130,22 @@ trait ExportsSeriesPages
     }
 
     /**
-     * シリーズの lastmod / dateModified。公開日は使わず、作品の興収データ時点かデータセット更新日。
+     * シリーズごとの日付が作品から決まらないときの代わり。データセットの取得日（retrievedAt）があるカタログだけ。
+     * 取得日の無いカタログ（世界のシリーズなど）の seriesCatalogLastmod は全シリーズの最新日時なので、
+     * それを代わりに使うと、記録の無い作品だけのシリーズが他のシリーズの更新のたびに新しい日付になってしまう。
+     *
+     * @param  array<string, mixed>  $catalog
+     */
+    private function seriesLastmodFallback(array $catalog): ?string
+    {
+        return is_string($catalog['retrievedAt'] ?? null) && $catalog['retrievedAt'] !== ''
+            ? $this->seriesCatalogLastmod($catalog)
+            : null;
+    }
+
+    /**
+     * シリーズの lastmod / dateModified / feed の pubDate。公開日は使わず、作品の数値が最後に変わった日時か
+     * データセット更新日。DB の取得日時（毎回のビルドで新しくなる）は使わないので、数値が変わらないシリーズの日付は動かない。
      * 未公開作品は含めず、ビルド時点より後にはしない。
      *
      * @param  array<string, mixed>  $series
@@ -141,7 +157,16 @@ trait ExportsSeriesPages
             if (! is_array($film) || SeriesCatalog::filmIsUnreleased($film)) {
                 continue;
             }
-            $at = $this->movieAsOfTimestamp($film);
+            $at = $this->movieDataChangedTimestamp($film);
+            if ($at !== null && ($latest === null || strcmp($at, $latest) > 0)) {
+                $latest = $at;
+            }
+        }
+        // 日本のシリーズは Wikipedia の掲載値も載せるので、その取得日（手動の取り込み時だけ変わる）も数値の更新として扱う。
+        if (is_string($series['retrievedAt'] ?? null) && $series['retrievedAt'] !== '') {
+            $at = $this->clampAtomTimestamp(
+                $this->atomTimestamp($series['retrievedAt'].'T00:00:00+09:00') ?? $this->atomTimestamp($series['retrievedAt'])
+            );
             if ($at !== null && ($latest === null || strcmp($at, $latest) > 0)) {
                 $latest = $at;
             }
@@ -278,7 +303,7 @@ trait ExportsSeriesPages
         $attribution = $isBrand
             ? $this->brandAttribution($isJapan)
             : ($isJapan ? $this->japanSeriesAttribution($catalog) : $this->worldSeriesAttribution());
-        $dateModified = $this->seriesLastmod($series, $this->seriesCatalogLastmod($catalog));
+        $dateModified = $this->seriesLastmod($series, $this->seriesLastmodFallback($catalog));
         $jsonLd = $this->seriesDetailJsonLd($series, $catalog, $movies, $dateModified);
         $embedded = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP);
         $footer = $this->siteFooterInnerHtml();
@@ -288,7 +313,7 @@ trait ExportsSeriesPages
 
         $baseUrl = rtrim(config('app.url'), '/');
         $path = (string) ($series['path'] ?? $indexHref);
-        $canonical = $baseUrl.$path;
+        $canonical = $this->encodeUrlPath($baseUrl.$path);
         $ogImage = $baseUrl.'/images/android-chrome-512x512.png';
 
         $ePageTitle = $this->h($pageTitle);
@@ -671,7 +696,7 @@ HTML;
         string $robots = 'index, follow',
     ): string {
         $baseUrl = rtrim(config('app.url'), '/');
-        $canonical = $baseUrl.$path;
+        $canonical = $this->encodeUrlPath($baseUrl.$path);
         $ogImage = $baseUrl.'/images/android-chrome-512x512.png';
         $styles = $this->viteStyles();
         $footer = $this->siteFooterInnerHtml();
@@ -762,7 +787,7 @@ HTML;
                 '@type' => 'ListItem',
                 'position' => count($elements) + 1,
                 'name' => $series['name'],
-                'url' => $baseUrl.$series['path'],
+                'url' => $this->encodeUrlPath($baseUrl.$series['path']),
             ];
         }
 
@@ -778,10 +803,10 @@ HTML;
         ], fn (mixed $value): bool => $value !== null && $value !== '');
         $crumbs = [
             ['@type' => 'ListItem', 'position' => 1, 'item' => ['@id' => $baseUrl.'/', 'name' => 'ホーム']],
-            ['@type' => 'ListItem', 'position' => 2, 'item' => ['@id' => $baseUrl.($isBrand ? $parentPath : $path), 'name' => $crumb]],
+            ['@type' => 'ListItem', 'position' => 2, 'item' => ['@id' => $this->encodeUrlPath($baseUrl.($isBrand ? $parentPath : $path)), 'name' => $crumb]],
         ];
         if ($isBrand) {
-            $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'item' => ['@id' => $baseUrl.$path, 'name' => 'ブランド']];
+            $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'item' => ['@id' => $this->encodeUrlPath($baseUrl.$path), 'name' => 'ブランド']];
         }
         $graph = [
             '@context' => 'https://schema.org',
@@ -824,7 +849,7 @@ HTML;
                 $href = '/movies/'.$film['id'].'/';
             }
             if ($href !== '') {
-                $item['url'] = $baseUrl.$href;
+                $item['url'] = $this->encodeUrlPath($baseUrl.$href);
             }
             $elements[] = $item;
         }
@@ -849,13 +874,13 @@ HTML;
         ], fn (mixed $value): bool => $value !== null && $value !== '');
         $crumbs = [
             ['@type' => 'ListItem', 'position' => 1, 'item' => ['@id' => $baseUrl.'/', 'name' => 'ホーム']],
-            ['@type' => 'ListItem', 'position' => 2, 'item' => ['@id' => $baseUrl.$parentPath, 'name' => $indexName]],
+            ['@type' => 'ListItem', 'position' => 2, 'item' => ['@id' => $this->encodeUrlPath($baseUrl.$parentPath), 'name' => $indexName]],
         ];
         if ($isBrand) {
-            $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'item' => ['@id' => $baseUrl.$indexPath, 'name' => 'ブランド']];
-            $crumbs[] = ['@type' => 'ListItem', 'position' => 4, 'item' => ['@id' => $baseUrl.$path, 'name' => $name]];
+            $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'item' => ['@id' => $this->encodeUrlPath($baseUrl.$indexPath), 'name' => 'ブランド']];
+            $crumbs[] = ['@type' => 'ListItem', 'position' => 4, 'item' => ['@id' => $this->encodeUrlPath($baseUrl.$path), 'name' => $name]];
         } else {
-            $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'item' => ['@id' => $baseUrl.$path, 'name' => $name]];
+            $crumbs[] = ['@type' => 'ListItem', 'position' => 3, 'item' => ['@id' => $this->encodeUrlPath($baseUrl.$path), 'name' => $name]];
         }
         $graph = [
             '@context' => 'https://schema.org',
@@ -1146,7 +1171,7 @@ HTML;
             ];
         }
         $updated = $this->formatRankingDate(
-            $this->seriesLastmod($series, $this->seriesCatalogLastmod($catalog))
+            $this->seriesLastmod($series, $this->seriesLastmodFallback($catalog))
         );
         $suffix = $updated !== null ? $updated.'更新。' : '';
 

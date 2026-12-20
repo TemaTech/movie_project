@@ -117,15 +117,21 @@ class InternalLinkChecker
         return $hrefs;
     }
 
+    /**
+     * href 属性の値（HTML のまま）からサイト内のパスを取り出す。
+     * 属性値は &amp; などの文字参照を含むので先にデコードする。
+     * parse_url は日本語（UTF-8）のパスを壊したり「/a:1/」で false を返したりするので使わず、
+     * 「?」「#」より前をパスとして扱う。
+     */
     public static function pathFromHref(string $href): ?string
     {
-        $href = trim($href);
+        $href = trim(html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         if ($href === '' || str_starts_with($href, '//')) {
             return null;
         }
 
-        $path = parse_url($href, PHP_URL_PATH);
-        if (! is_string($path) || $path === '') {
+        $path = preg_split('/[?#]/', $href, 2)[0] ?? '';
+        if ($path === '') {
             return null;
         }
 

@@ -96,7 +96,15 @@ class SeriesExportTest extends TestCase
         $this->assertStringContainsString('property="og:title" content="名探偵コナン映画 歴代興行収入ランキング（全29作・合計1,494.6億円）| MUBIRAN"', $detail);
         $this->assertStringContainsString('<h1 class="page-title" id="page-title">名探偵コナンのシリーズ興行収入</h1>', $detail);
         $this->assertStringContainsString('名探偵コナンのシリーズ興行収入', $detail);
-        $this->assertStringContainsString('rel="canonical" href="https://mubiran.com/series/名探偵コナン/"', $detail);
+        // canonical・og:url・JSON-LD の URL は sitemap.xml と同じパーセントエンコード表記にそろえる。
+        $encodedUrl = 'https://mubiran.com/series/'.rawurlencode('名探偵コナン').'/';
+        $this->assertStringContainsString('rel="canonical" href="'.$encodedUrl.'"', $detail);
+        $this->assertStringContainsString('<meta property="og:url" content="'.$encodedUrl.'">', $detail);
+        $this->assertStringContainsString('"@id":"'.$encodedUrl.'"', $detail);
+        $this->assertStringNotContainsString('href="https://mubiran.com/series/名探偵コナン/"', $detail);
+        $this->assertStringNotContainsString('"https://mubiran.com/series/名探偵コナン/"', $detail);
+        // 画面内のリンクは日本語のまま
+        $this->assertStringContainsString('href="/series/"', $detail);
         $this->assertStringContainsString('時計じかけの摩天楼', $detail);
         $this->assertStringContainsString('11.0億円', $detail);
         $this->assertStringNotContainsString('配給収入と興行収入は別の指標', $detail);
@@ -755,7 +763,8 @@ class SeriesExportTest extends TestCase
                     'title' => '戦狼',
                     'boxOffice' => 100,
                     'releaseDate' => '2015-04-02',
-                    'updatedAt' => '2026-10-01T03:00:00+09:00',
+                    'updatedAt' => '2026-11-14T03:00:00+09:00',
+                    'pageHistory' => ['dataChangedAt' => '2026-10-01T03:00:00+09:00'],
                     'unreleased' => false,
                 ], [
                     'id' => 'tmdb-2',

@@ -299,6 +299,32 @@ class SeriesExportTest extends TestCase
         $this->assertStringNotContainsString('<table class="series-table">', $html);
     }
 
+    public function test_world_series_labels_all_time_rank_as_world(): void
+    {
+        $catalog = SeriesCatalog::world([[
+            'id' => 'tmdb-299534',
+            'tmdbId' => 299534,
+            'title' => 'アベンジャーズ／エンドゲーム',
+            'boxOffice' => 2_943_000_000,
+            'rank' => 1,
+            'collectionId' => 86311,
+            'collectionName' => 'アベンジャーズ シリーズ',
+        ], [
+            'id' => 'tmdb-299536',
+            'tmdbId' => 299536,
+            'title' => 'アベンジャーズ／インフィニティ・ウォー',
+            'boxOffice' => 2_052_000_000,
+            'rank' => 8,
+            'collectionId' => 86311,
+            'collectionName' => 'アベンジャーズ シリーズ',
+        ]]);
+
+        $html = $this->invoke('seriesDetailHtml', $catalog['series'][0], $catalog);
+        $this->assertStringContainsString('<p class="series-alltime-note">順位の下の（ ）は世界の歴代ランキング順位</p>', $html);
+        $this->assertStringContainsString('<span class="list-rank-alltime" title="世界の歴代ランキング順位" aria-label="世界の歴代8位">(8)</span>', $html);
+        $this->assertStringNotContainsString('日本の歴代ランキング順位', $html);
+    }
+
     public function test_series_detail_labels_rentals_and_unknown_figures(): void
     {
         $html = $this->invoke('seriesDetailHtml', [

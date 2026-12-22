@@ -292,9 +292,9 @@ trait ExportsSeriesPages
         foreach ($movies as $movie) {
             $rows .= $this->seriesMovieRowHtml($movie, $isJapan);
         }
-        $hasAllTime = collect($movies)->contains(fn (array $movie) => $this->seriesAllTimeRankHtml($movie) !== '');
+        $hasAllTime = collect($movies)->contains(fn (array $movie) => $this->seriesAllTimeRankHtml($movie, $isJapan) !== '');
         $allTimeNote = $hasAllTime
-            ? '<p class="series-alltime-note">順位の下の（ ）は日本の歴代ランキング順位</p>'
+            ? '<p class="series-alltime-note">順位の下の（ ）は'.($isJapan ? '日本' : '世界').'の歴代ランキング順位</p>'
             : '';
         $listHtml = $movies === []
             ? '<p class="static-empty text-center text-white">データがありません。</p>'
@@ -580,7 +580,7 @@ HTML;
         $title = (string) ($movie['title'] ?? '');
         $href = $this->h((string) ($movie['href'] ?? '/movies/'.$movie['id'].'/'));
         $titleClass = $this->seriesTitleClass($title);
-        $allTime = $this->seriesAllTimeRankHtml($movie);
+        $allTime = $this->seriesAllTimeRankHtml($movie, $isJapan);
         $active = ! empty($movie['isActive']) ? ' active-movie' : '';
         $japan = $isJapan ? ' is-japan' : '';
         $rental = (($movie['metric'] ?? '') === JapanBoxOfficeAmount::METRIC_DISTRIBUTOR_RENTALS) ? ' is-rental' : '';
@@ -630,14 +630,15 @@ HTML;
     /**
      * @param  array<string, mixed>  $movie
      */
-    private function seriesAllTimeRankHtml(array $movie): string
+    private function seriesAllTimeRankHtml(array $movie, bool $isJapan): string
     {
         if (! is_numeric($movie['rankingPosition'] ?? null) || (int) $movie['rankingPosition'] <= 0) {
             return '';
         }
         $rank = (string) (int) $movie['rankingPosition'];
+        $region = $isJapan ? '日本' : '世界';
 
-        return '<span class="list-rank-alltime" title="日本の歴代ランキング順位" aria-label="日本の歴代'.$this->h($rank).'位">('.$this->h($rank).')</span>';
+        return '<span class="list-rank-alltime" title="'.$region.'の歴代ランキング順位" aria-label="'.$region.'の歴代'.$this->h($rank).'位">('.$this->h($rank).')</span>';
     }
 
     /**

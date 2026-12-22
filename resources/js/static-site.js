@@ -266,11 +266,12 @@ function getPageMovies(rankedMovies) {
     return rankedMovies.slice(start, start + PER_PAGE);
 }
 
-// ExportsSeriesPages::seriesAllTimeRankHtml と同じ印。シリーズ順位の下に日本の歴代ランキング順位を小さく出す。
-function allTimeRankLabel(movie) {
+// ExportsSeriesPages::seriesAllTimeRankHtml と同じ印。シリーズ順位の下に、ページの地域（日本・世界）の歴代ランキング順位を小さく出す。
+function allTimeRankLabel(movie, isJapan) {
     const position = Number(movie.rankingPosition);
     if (!Number.isInteger(position) || position <= 0) return '';
-    return `<span class="list-rank-alltime" title="日本の歴代ランキング順位" aria-label="日本の歴代${position}位">(${position})</span>`;
+    const region = isJapan ? '日本' : '世界';
+    return `<span class="list-rank-alltime" title="${region}の歴代ランキング順位" aria-label="${region}の歴代${position}位">(${position})</span>`;
 }
 
 // ExportStaticSite::forecastBadgeHtml と同じ印。予想（試算）がある公開中作品だけ。作品ページの予想欄へ飛ぶ。
@@ -336,7 +337,7 @@ function movieRow(movie, isJapan) {
     const upcoming = movie.unreleased ? ' is-upcoming' : '';
     const rankLabel = isSeriesPage() ? seriesRankLabel(movie) : movie.rank;
     const rankClass = isSeriesPage() && seriesRankLabel(movie) === '—' ? ' list-rank-unranked' : '';
-    const allTime = isSeriesPage() ? allTimeRankLabel(movie) : '';
+    const allTime = isSeriesPage() ? allTimeRankLabel(movie, isJapan) : '';
     return `<article class="list-item${medalClass(movie)} ${movie.isActive ? 'active-movie' : ''} ${isJapan ? 'is-japan' : ''}${movie.news?.length ? ' has-news' : ''}${rental}${upcoming}" data-movie-id="${escapeHtml(movie.id)}" role="button" tabindex="0" aria-label="${escapeHtml(movie.title)}の詳細を見る">
         ${isSeriesPage() ? seriesStatusBadge(movie) : (movie.isActive ? '<div class="active-badge-card">公開中</div>' : '')}
         <div class="revenue-bar-bg" style="width: ${barWidth}%;"></div>

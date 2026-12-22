@@ -456,7 +456,7 @@ body.content-page { padding-bottom: 40px; }
     margin-left: auto;
     margin-right: auto;
 }
-/* シリーズ順位の下に小さく出す日本の歴代ランキング順位 */
+/* シリーズ順位の下に小さく出す、ページの地域の歴代ランキング順位 */
 .list-rank.has-alltime {
     display: flex;
     flex-direction: column;

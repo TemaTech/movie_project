@@ -1,0 +1,513 @@
+{
+    "about": "公開中の作品の最終の世界興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。金額は米ドル（キーは amountUsd・openingUsd・finalUsd）。計算は app/Services/BoxOffice/OpeningForecast.php。基準は最初の公開日から最初の日曜までの世界興収（latest.period は openingWeekend）。showUntil（日本時間でその日まで）を過ぎると作品ページの欄とランキングの印は自動で出なくなる。",
+    "forecasts": [
+        {
+            "movieId": "tmdb-1003596",
+            "title": "アベンジャーズ／ドゥームズデイ",
+            "showUntil": "2027-04-14",
+            "latest": {
+                "period": "openingWeekend",
+                "periodLabel": "最初の公開日から最初の日曜まで（2026年12月16日〜20日）",
+                "amountUsd": 977200000,
+                "amountLabel": "9億7720万ドル",
+                "announcedOn": "2026-12-20",
+                "announcedBy": "ディズニー",
+                "note": "アメリカの公開は12月18日。公開が早い国の分も含む世界全体の額。",
+                "sources": [
+                    {
+                        "name": "ディズニー（2026年12月20日）",
+                        "url": "https://thewaltdisneycompany.com/news/avengers-doomsday-record-box-office-opening/"
+                    }
+                ]
+            },
+            "trend": {
+                "about": "作品ページのグラフの材料。書き方は japan.json の trend と同じで、金額だけ米ドル（amountUsd・finalUsd）。自動の値は data/history（TMDB の掲載値をビルドごとに記録したもの）から読み、ここには書かない。",
+                "releaseDate": "2026-12-16",
+                "axisDays": 120,
+                "actuals": [
+                    {
+                        "date": "2026-12-20",
+                        "amountUsd": 977200000,
+                        "label": "最初の週末まで 9億7720万ドル",
+                        "announcedOn": "2026-12-20",
+                        "announcedBy": "ディズニー",
+                        "sources": [
+                            {
+                                "name": "ディズニー（2026年12月20日）",
+                                "url": "https://thewaltdisneycompany.com/news/avengers-doomsday-record-box-office-opening/"
+                            }
+                        ]
+                    },
+                    {
+                        "date": "2026-12-21",
+                        "amountUsd": 1000000000,
+                        "label": "公開6日間 10億ドル突破",
+                        "announcedOn": "2026-12-22",
+                        "announcedBy": "ディズニー",
+                        "sources": [
+                            {
+                                "name": "ディズニー（2026年12月22日）",
+                                "url": "https://thewaltdisneycompany.com/news/avengers-doomsday-one-billion-global-box-office/"
+                            }
+                        ]
+                    }
+                ],
+                "shortTitles": {
+                    "tmdb-299534": "エンドゲーム",
+                    "tmdb-19995": "アバター",
+                    "tmdb-969681": "スパイダーマンBND",
+                    "tmdb-76600": "アバター2",
+                    "tmdb-980477": "ナタ2",
+                    "tmdb-597": "タイタニック",
+                    "tmdb-140607": "SW フォースの覚醒",
+                    "tmdb-299536": "インフィニティ・ウォー",
+                    "tmdb-634649": "スパイダーマンNWH"
+                },
+                "autoSource": {
+                    "url": "https://www.themoviedb.org/movie/1003596"
+                },
+                "curve": {
+                    "about": "公開から◯日間の世界累計。日数は最初の公開日から数える。",
+                    "assumedFinalDay": 150,
+                    "films": [
+                        {
+                            "title": "アベンジャーズ／エンドゲーム",
+                            "finalUsd": 2799000000,
+                            "finalDay": null,
+                            "milestones": [
+                                {
+                                    "day": 5,
+                                    "amountUsd": 1223641414,
+                                    "sources": [
+                                        {
+                                            "name": "Wikipedia（公開時の興収の一覧）",
+                                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "day": 12,
+                                    "amountUsd": 2188700000,
+                                    "sources": [
+                                        {
+                                            "name": "Screen Daily（2019年5月5日）",
+                                            "url": "https://screendaily.com/box-office/avengers-endgame-becomes-second-highest-global-release-ever-on-219bn-update/5139037.article"
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "title": "スパイダーマン：ブランド・ニュー・デイ",
+                            "finalUsd": 2540668328,
+                            "finalDay": null,
+                            "milestones": [
+                                {
+                                    "day": 5,
+                                    "amountUsd": 932091572,
+                                    "sources": [
+                                        {
+                                            "name": "Wikipedia（公開時の興収の一覧）",
+                                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "day": 33,
+                                    "amountUsd": 2330000000,
+                                    "sources": [
+                                        {
+                                            "name": "Screen Daily（2026年8月30日）",
+                                            "url": "https://www.screendaily.com/news/spider-man-brand-new-day-hits-23bn-at-global-box-office-the-odyssey-on-15bn-coyote-vs-acme-opens/5219849.article"
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "title": "スパイダーマン：ノー・ウェイ・ホーム",
+                            "finalUsd": 1922598800,
+                            "finalDay": null,
+                            "milestones": [
+                                {
+                                    "day": 5,
+                                    "amountUsd": 600506041,
+                                    "sources": [
+                                        {
+                                            "name": "Wikipedia（公開時の興収の一覧）",
+                                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "day": 26,
+                                    "amountUsd": 1530000000,
+                                    "sources": [
+                                        {
+                                            "name": "WDWNT（2022年1月9日）",
+                                            "url": "https://wdwnt.com/2022/01/spider-man-no-way-home-swings-to-1-53-billion-box-office"
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "title": "スター・ウォーズ／フォースの覚醒",
+                            "finalUsd": 2068223624,
+                            "finalDay": null,
+                            "milestones": [
+                                {
+                                    "day": 5,
+                                    "amountUsd": 528966675,
+                                    "sources": [
+                                        {
+                                            "name": "Wikipedia（公開時の興収の一覧）",
+                                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "day": 19,
+                                    "amountUsd": 1510000000,
+                                    "sources": [
+                                        {
+                                            "name": "ICv2（2016年1月3日）",
+                                            "url": "https://icv2.com/articles/news/view/33384/the-force-awakens-sets-new-3rd-weekend-record"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "day": 26,
+                                    "amountUsd": 1733411043,
+                                    "sources": [
+                                        {
+                                            "name": "Rentrak（2016年1月10日）",
+                                            "url": "https://prnewswire.com/news-releases/rentrak-announces-official-worldwide-box-office-results-for-weekend-of-january-10-2016-300201967.html"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            },
+            "basisLabel": "最初の週末までに世界で4億ドル以上を稼いだ、実写のシリーズ大作すべて",
+            "groupLabels": {
+                "marvel": "マーベル映画",
+                "other": "ほかの実写シリーズ"
+            },
+            "quantiles": {
+                "low": 0.25,
+                "mid": 0.5,
+                "high": 0.75
+            },
+            "quantileNote": "『エンドゲーム』は2026年の再上映の分を除いた額、『ブランド・ニュー・デイ』は上映中のため2026年12月時点の額です。",
+            "comparables": [
+                {
+                    "title": "アベンジャーズ／エンドゲーム",
+                    "year": 2019,
+                    "group": "marvel",
+                    "openingUsd": 1223641414,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 2799000000,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（『エンドゲーム』のページ）",
+                            "url": "https://en.wikipedia.org/wiki/Avengers:_Endgame"
+                        }
+                    ],
+                    "note": "2019年の公開時の額。2026年の再上映の分は含まない。"
+                },
+                {
+                    "title": "スパイダーマン：ブランド・ニュー・デイ",
+                    "year": 2026,
+                    "group": "marvel",
+                    "openingUsd": 932091572,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 2540668328,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": "上映中。2026年12月時点の累計。"
+                },
+                {
+                    "title": "アベンジャーズ／インフィニティ・ウォー",
+                    "year": 2018,
+                    "group": "marvel",
+                    "openingUsd": 640521291,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 2048359754,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "スパイダーマン：ノー・ウェイ・ホーム",
+                    "year": 2021,
+                    "group": "marvel",
+                    "openingUsd": 600506041,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1922598800,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": "中国では公開されていない。"
+                },
+                {
+                    "title": "ワイルド・スピード ICE BREAK",
+                    "year": 2017,
+                    "group": "other",
+                    "openingUsd": 541937239,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1238764765,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "スター・ウォーズ／フォースの覚醒",
+                    "year": 2015,
+                    "group": "other",
+                    "openingUsd": 528966675,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 2068223624,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "ジュラシック・ワールド",
+                    "year": 2015,
+                    "group": "other",
+                    "openingUsd": 525504128,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1671537444,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "ハリー・ポッターと死の秘宝 PART2",
+                    "year": 2011,
+                    "group": "other",
+                    "openingUsd": 483189427,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1342139727,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "キャプテン・マーベル",
+                    "year": 2019,
+                    "group": "marvel",
+                    "openingUsd": 456718598,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1128274794,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "ドクター・ストレンジ／マルチバース・オブ・マッドネス",
+                    "year": 2022,
+                    "group": "marvel",
+                    "openingUsd": 452000000,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 955775804,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "スター・ウォーズ／最後のジェダイ",
+                    "year": 2017,
+                    "group": "other",
+                    "openingUsd": 450821889,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1332539889,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "デッドプール＆ウルヴァリン",
+                    "year": 2024,
+                    "group": "marvel",
+                    "openingUsd": 444735291,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 1338073645,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "アバター：ウェイ・オブ・ウォーター",
+                    "year": 2022,
+                    "group": "other",
+                    "openingUsd": 441703887,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 2334484620,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                },
+                {
+                    "title": "バットマン vs スーパーマン ジャスティスの誕生",
+                    "year": 2016,
+                    "group": "other",
+                    "openingUsd": 422507347,
+                    "openingSources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "finalUsd": 873637528,
+                    "finalSources": [
+                        {
+                            "name": "Wikipedia（歴代興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+                        }
+                    ],
+                    "note": ""
+                }
+            ],
+            "excluded": [
+                {
+                    "category": "アニメのため除外",
+                    "title": "ズートピア2",
+                    "reason": "家族向けのアニメで、伸び方が違う（最初の週末まで5億6033万ドル）。",
+                    "sources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ]
+                },
+                {
+                    "category": "アニメのため除外",
+                    "title": "ナタ 魔童の大暴れ",
+                    "reason": "中国の興収がほとんどのアニメで、伸び方が違う（最初の週末まで4億3128万ドル）。",
+                    "sources": [
+                        {
+                            "name": "Wikipedia（公開時の興収の一覧）",
+                            "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

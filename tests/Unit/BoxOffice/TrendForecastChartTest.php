@@ -2,6 +2,8 @@
 
 namespace Tests\Unit\BoxOffice;
 
+use App\Services\BoxOffice\ForecastMarket;
+use App\Services\BoxOffice\OpeningForecast;
 use App\Services\BoxOffice\TrendForecastChart;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -16,7 +18,7 @@ class TrendForecastChartTest extends TestCase
         $rows = TrendForecastChart::validateActuals($this->actuals(), '2026-12-04');
 
         $this->assertSame([1, 3], array_column($rows, 'day'));
-        $this->assertSame([19 * self::OKU, 5_811_000_000], array_column($rows, 'amountYen'));
+        $this->assertSame([19 * self::OKU, 5_811_000_000], array_column($rows, 'amount'));
         $this->assertSame('official', $rows[0]['kind']);
         $this->assertSame('https://example.com/day1', $rows[0]['sources'][0]['url']);
     }
@@ -40,7 +42,7 @@ class TrendForecastChartTest extends TestCase
     public function test_actuals_cumulative_must_not_decrease(): void
     {
         $actuals = $this->actuals();
-        $actuals[] = ['date' => '2026-12-10', 'amountYen' => 50 * self::OKU, 'sources' => [['url' => 'https://example.com/x']]];
+        $actuals[] = ['date' => '2026-12-10', 'amount' => 50 * self::OKU, 'sources' => [['url' => 'https://example.com/x']]];
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('減っています');
         TrendForecastChart::validateActuals($actuals, '2026-12-04');
@@ -64,14 +66,14 @@ class TrendForecastChartTest extends TestCase
         $source = [['name' => 'A', 'url' => 'https://example.com/a']];
 
         return [
-            '公開日より前' => [['date' => '2026-12-03', 'amountYen' => self::OKU, 'sources' => $source]],
-            '日付の形が違う' => [['date' => '2026/12/05', 'amountYen' => self::OKU, 'sources' => $source]],
-            'ありえない日付' => [['date' => '2026-12-32', 'amountYen' => self::OKU, 'sources' => $source]],
-            '金額が文字' => [['date' => '2026-12-05', 'amountYen' => '19億', 'sources' => $source]],
-            '金額が0' => [['date' => '2026-12-05', 'amountYen' => 0, 'sources' => $source]],
-            '金額が大きすぎる' => [['date' => '2026-12-05', 'amountYen' => 2_000 * self::OKU, 'sources' => $source]],
-            '出典なし' => [['date' => '2026-12-05', 'amountYen' => self::OKU, 'sources' => []]],
-            'httpsでない出典' => [['date' => '2026-12-05', 'amountYen' => self::OKU, 'sources' => [['url' => 'http://example.com']]]],
+            '公開日より前' => [['date' => '2026-12-03', 'amount' => self::OKU, 'sources' => $source]],
+            '日付の形が違う' => [['date' => '2026/12/05', 'amount' => self::OKU, 'sources' => $source]],
+            'ありえない日付' => [['date' => '2026-12-32', 'amount' => self::OKU, 'sources' => $source]],
+            '金額が文字' => [['date' => '2026-12-05', 'amount' => '19億', 'sources' => $source]],
+            '金額が0' => [['date' => '2026-12-05', 'amount' => 0, 'sources' => $source]],
+            '金額が大きすぎる' => [['date' => '2026-12-05', 'amount' => 2_000 * self::OKU, 'sources' => $source]],
+            '出典なし' => [['date' => '2026-12-05', 'amount' => self::OKU, 'sources' => []]],
+            'httpsでない出典' => [['date' => '2026-12-05', 'amount' => self::OKU, 'sources' => [['url' => 'http://example.com']]]],
         ];
     }
 
@@ -83,7 +85,7 @@ class TrendForecastChartTest extends TestCase
 
     public function test_auto_points_skip_bad_values_and_keep_the_previous_value(): void
     {
-        $last = ['day' => 3, 'amountYen' => 58 * self::OKU];
+        $last = ['day' => 3, 'amount' => 58 * self::OKU];
         $points = [
             ['at' => '2026-12-05T03:00:00+09:00', 'boxOffice' => 70 * self::OKU], // 最後の公式発表より前の日
             ['at' => '2026-12-08T03:00:00+09:00', 'boxOffice' => 58 * self::OKU], // 公式発表と同じ（新しい情報がない）
@@ -99,7 +101,7 @@ class TrendForecastChartTest extends TestCase
         $kept = TrendForecastChart::autoPoints($points, '2026-12-04', $last, 120);
 
         $this->assertSame([12, 20], array_column($kept, 'day'));
-        $this->assertSame([102 * self::OKU, 151 * self::OKU], array_column($kept, 'amountYen'));
+        $this->assertSame([102 * self::OKU, 151 * self::OKU], array_column($kept, 'amount'));
         $this->assertSame(['auto', 'auto'], array_column($kept, 'kind'));
         $this->assertSame('2026-12-15', $kept[0]['date']);
     }
@@ -124,8 +126,8 @@ class TrendForecastChartTest extends TestCase
     public function test_curve_skips_broken_films_and_falls_back_to_image_curve(): void
     {
         $curve = $this->curve();
-        $curve['films'][1]['milestones'][0]['amountYen'] = 999 * self::OKU; // 最終より多い
-        $curve['films'][] = ['title' => '出典なし', 'finalYen' => 10 * self::OKU, 'milestones' => [['day' => 3, 'amountYen' => self::OKU]]];
+        $curve['films'][1]['milestones'][0]['amount'] = 999 * self::OKU; // 最終より多い
+        $curve['films'][] = ['title' => '出典なし', 'finalAmount' => 10 * self::OKU, 'milestones' => [['day' => 3, 'amount' => self::OKU]]];
 
         $shape = TrendForecastChart::curveShape($curve, 120);
 
@@ -199,7 +201,7 @@ class TrendForecastChartTest extends TestCase
         $model = TrendForecastChart::build($this->trend(), $this->forecast(), $this->ranking());
 
         $this->assertSame(3, $model['start']['day']);
-        $this->assertSame(315 * self::OKU, $model['scenarios']['mid']['endYen']);
+        $this->assertSame(315 * self::OKU, $model['scenarios']['mid']['endAmount']);
         $svg = TrendForecastChart::svg($model);
         $this->assertStringStartsWith('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 360 380" role="img" aria-labelledby="trend-jp-target-title trend-jp-target-desc"', $svg);
         $this->assertStringContainsString('<title id="trend-jp-target-title">『対象作品』の興行収入の実績と予想のグラフ</title>', $svg);
@@ -299,7 +301,7 @@ class TrendForecastChartTest extends TestCase
 
         $this->assertSame('auto', $model['start']['kind']);
         $this->assertTrue($model['scenarios']['low']['reached']);
-        $this->assertSame(300 * self::OKU, $model['scenarios']['low']['endYen']);
+        $this->assertSame(300 * self::OKU, $model['scenarios']['low']['endAmount']);
         $this->assertFalse($model['scenarios']['mid']['reached']);
         $details = TrendForecastChart::detailsItems($model);
         $this->assertStringContainsString('すでに低め', $details);
@@ -315,30 +317,51 @@ class TrendForecastChartTest extends TestCase
         TrendForecastChart::build($trend, $this->forecast(), $this->ranking());
     }
 
-    public function test_repository_trend_config_is_valid(): void
+    #[DataProvider('repositoryForecasts')]
+    public function test_repository_trend_config_is_valid(ForecastMarket $market, string $movieId): void
     {
-        $config = json_decode((string) file_get_contents(__DIR__.'/../../../data/forecasts/japan.json'), true, 64, JSON_THROW_ON_ERROR);
-        $vivant = null;
-        foreach ($config['forecasts'] as $entry) {
-            if ($entry['movieId'] === 'jp-tmdb-1653140') {
-                $vivant = $entry;
-            }
-        }
-        $this->assertNotNull($vivant);
-        $trend = $vivant['trend'];
+        $path = __DIR__.'/../../../data/forecasts/'.$market->value.'.json';
+        $entry = OpeningForecast::load($path, $market)[$movieId] ?? null;
+        $this->assertNotNull($entry);
+        $trend = $entry['trend'];
 
-        $actuals = TrendForecastChart::validateActuals($trend['actuals'], $trend['releaseDate']);
-        $this->assertSame(1, $actuals[0]['day']);
-        $this->assertSame($vivant['latest']['amountYen'], $actuals[1]['amountYen'], '3日間の実績は予想の基準と同じ値');
+        $actuals = TrendForecastChart::validateActuals($trend['actuals'], $trend['releaseDate'], $market);
+        $this->assertContains($entry['latest']['amount'], array_column($actuals, 'amount'), '予想の基準の値が実績にもあること');
 
         $shape = TrendForecastChart::curveShape($trend['curve'], $trend['axisDays']);
         $this->assertFalse($shape['isImage']);
         $this->assertCount(count($trend['curve']['films']), $shape['films'], '曲線の材料の作品はすべて使える形であること');
-        $comparableTitles = array_column($vivant['comparables'], 'title');
+        $comparableTitles = array_column($entry['comparables'], 'title');
         foreach ($trend['curve']['films'] as $film) {
             $this->assertContains($film['title'], $comparableTitles, '曲線は比べた作品から借りる');
         }
         $this->assertStringStartsWith('https://', $trend['autoSource']['url']);
+    }
+
+    /**
+     * @return array<string, array{ForecastMarket, string}>
+     */
+    public static function repositoryForecasts(): array
+    {
+        return [
+            'VIVANT（日本）' => [ForecastMarket::Japan, 'jp-tmdb-1653140'],
+            'ドゥームズデイ（世界）' => [ForecastMarket::Global, 'tmdb-1003596'],
+        ];
+    }
+
+    public function test_global_market_uses_dollars_and_one_decimal(): void
+    {
+        $global = ForecastMarket::Global;
+        $this->assertSame('29.2億', TrendForecastChart::okuShort(2_923_706_026, $global));
+        $this->assertSame('30億', TrendForecastChart::okuShort(3_000_000_000, $global));
+        $this->assertSame('9.77億ドル', TrendForecastChart::oku(977_200_000, $global));
+
+        $this->expectException(InvalidArgumentException::class);
+        TrendForecastChart::validateActuals(
+            [['date' => '2026-12-04', 'amount' => 12_000_000_000, 'sources' => [['url' => 'https://example.com/x']]]],
+            '2026-12-04',
+            $global,
+        );
     }
 
     /**
@@ -347,8 +370,8 @@ class TrendForecastChartTest extends TestCase
     private function actuals(): array
     {
         return [
-            ['date' => '2026-12-04', 'amountYen' => 19 * self::OKU, 'label' => '初日 19億円', 'announcedBy' => '配給', 'sources' => [['name' => '発表1', 'url' => 'https://example.com/day1']]],
-            ['date' => '2026-12-06', 'amountYen' => 5_811_000_000, 'label' => '公開3日間', 'sources' => [['name' => '発表2', 'url' => 'https://example.com/day3']]],
+            ['date' => '2026-12-04', 'amount' => 19 * self::OKU, 'label' => '初日 19億円', 'announcedBy' => '配給', 'sources' => [['name' => '発表1', 'url' => 'https://example.com/day1']]],
+            ['date' => '2026-12-06', 'amount' => 5_811_000_000, 'label' => '公開3日間', 'sources' => [['name' => '発表2', 'url' => 'https://example.com/day3']]],
         ];
     }
 
@@ -362,13 +385,13 @@ class TrendForecastChartTest extends TestCase
         return [
             'assumedFinalDay' => 150,
             'films' => [
-                ['title' => '過去作A', 'finalYen' => 100 * self::OKU, 'finalDay' => 120, 'milestones' => [
-                    ['day' => 3, 'amountYen' => 20 * self::OKU, 'sources' => $src],
-                    ['day' => 10, 'amountYen' => 50 * self::OKU, 'sources' => $src],
+                ['title' => '過去作A', 'finalAmount' => 100 * self::OKU, 'finalDay' => 120, 'milestones' => [
+                    ['day' => 3, 'amount' => 20 * self::OKU, 'sources' => $src],
+                    ['day' => 10, 'amount' => 50 * self::OKU, 'sources' => $src],
                 ]],
-                ['title' => '過去作B', 'finalYen' => 50 * self::OKU, 'finalDay' => null, 'milestones' => [
-                    ['day' => 3, 'amountYen' => 10 * self::OKU, 'sources' => $src],
-                    ['day' => 10, 'amountYen' => 25 * self::OKU, 'sources' => $src],
+                ['title' => '過去作B', 'finalAmount' => 50 * self::OKU, 'finalDay' => null, 'milestones' => [
+                    ['day' => 3, 'amount' => 10 * self::OKU, 'sources' => $src],
+                    ['day' => 10, 'amount' => 25 * self::OKU, 'sources' => $src],
                 ]],
             ],
         ];
@@ -397,9 +420,9 @@ class TrendForecastChartTest extends TestCase
             'movieId' => 'jp-target',
             'title' => '対象作品',
             'scenarios' => [
-                'low' => ['amountYen' => 285 * self::OKU],
-                'mid' => ['amountYen' => 315 * self::OKU],
-                'high' => ['amountYen' => 342 * self::OKU],
+                'low' => ['amount' => 285 * self::OKU],
+                'mid' => ['amount' => 315 * self::OKU],
+                'high' => ['amount' => 342 * self::OKU],
             ],
         ];
     }

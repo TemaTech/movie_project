@@ -241,6 +241,10 @@
     .now-hero-inner { grid-template-columns: 88px 1fr; gap: 14px; padding: 16px; }
     .now-hero-poster { width: 88px; height: 132px; }
     .now-hero-title { font-size: 1.1rem; }
+    /* 「最終予想」の印があると題名の幅が足りないので、長い題名のときは印を次の行に送る */
+    .now-hero-title-row:has(.forecast-chip),
+    .now-card-top:has(.forecast-chip),
+    .now-waiting-title-row:has(.forecast-chip) { flex-wrap: wrap; row-gap: 6px; }
     .now-card { grid-template-columns: 56px 1fr; gap: 10px; }
     .now-poster { width: 56px; height: 84px; }
     .now-title { font-size: .95rem; }

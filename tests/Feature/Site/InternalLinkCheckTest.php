@@ -94,6 +94,14 @@ class InternalLinkCheckTest extends TestCase
             ->assertExitCode(0);
     }
 
+    public function test_strict_option_fails_on_broken_links_or_missing_directory(): void
+    {
+        $this->artisan('site:check-internal-links', ['--output' => $this->dir, '--strict' => true])
+            ->assertExitCode(1);
+        $this->artisan('site:check-internal-links', ['--output' => $this->dir.'/does-not-exist', '--strict' => true])
+            ->assertExitCode(1);
+    }
+
     public function test_command_reports_clean_output(): void
     {
         $clean = $this->dir.'-clean';

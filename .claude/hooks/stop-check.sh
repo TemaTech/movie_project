@@ -4,6 +4,10 @@
 set -uo pipefail
 input="$(cat)"
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
+# 途中で同じリポジトリの worktree に移ったセッションでは、移った先を確かめる
+cwd="$(printf '%s' "$input" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["cwd"] ?? "";' 2>/dev/null)"
+common() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+if [ -n "$cwd" ] && [ "$(common "$cwd")" = "$(common .)" ]; then cd "$(git -C "$cwd" rev-parse --show-toplevel)" || exit 0; fi
 paths=(app bootstrap config data/brands data/forecasts data/series database public resources routes tests composer.json composer.lock phpunit.xml)
 base="$(git merge-base HEAD origin/features/movie_master 2>/dev/null)" || exit 0
 state="$(
@@ -17,8 +21,8 @@ stamp="$(git rev-parse --absolute-git-dir)/stop-check-passed"
 key="$(printf '%s %s' "$base" "$state" | git hash-object --stdin)"
 [ "$(cat "$stamp" 2>/dev/null)" = "$key" ] && exit 0
 
-if [ ! -f vendor/bin/phpunit ] && ! composer install --no-interaction --prefer-dist --no-progress --quiet >&2; then
-  echo 'テストを流せません（composer install が失敗）。vendor を入れてからやり直してください。' >&2
+if ! bash scripts/composer-sync.sh >&2; then
+  echo 'テストを流せません（composer install が失敗）。' >&2
   exit 1
 fi
 

@@ -169,7 +169,6 @@ class MovieController extends Controller
     {
         try {
             $api_key = config('services.tmdb.api_key');
-            Log::info('APIキーを使用: ' . $api_key);
 
             // グローバルの映画データのみを取得
             $response = Http::tmdb()->get('https://api.themoviedb.org/3/discover/movie', [

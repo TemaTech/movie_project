@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# 公開サイト（静的サイト）を MySQL も Docker も使わずに手元で書き出す。
-#   bash scripts/preview-site.sh           書き出して内部リンクを確かめる（数秒。データは前に取ったものを使う）
-#   bash scripts/preview-site.sh --fetch   ランキングも取り直す（取得の処理を変えたとき・データが古いとき。5分ほど）
-# このパソコンで初めて流すときだけ、作品の詳細も全部取るので20分ほどかかる（バックグラウンドで流す）。
+# 公開サイト（静的サイト）を MySQL も Docker も使わずに手元で書き出し、内部リンク切れがあれば失敗で終わる。
+#   bash scripts/preview-site.sh            書き出すだけ（数秒。データは前に取ったものを使う）
+#   bash scripts/preview-site.sh --fetch    ランキングを取り直す（5分ほど。ランキングの取得を変えたとき・データが古いとき）
+#   bash scripts/preview-site.sh --refresh  作品の詳細・シリーズの控えも捨てて全部取り直す（20分ほど。その取得や整形を変えたとき）
+# このパソコンで初めて流すときも20分ほどかかるので、バックグラウンドで流す。
 # 見るとき: php -S 127.0.0.1:8123 -t dist
 # データベース・履歴・記録は storage/app/preview/（Git 管理外）に置き、data/history と .env は変えない。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mode="${1:-}"
+case "$mode" in ''|--fetch|--refresh) ;; *) sed -n '2,8p' "$0" >&2; exit 2 ;; esac
 main="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 work="$PWD/storage/app/preview"
 shared="$main/storage/app/preview"
+caches=(public/posters static-details tmdb-series)
 mkdir -p "$work"
 
 # TMDb のキーは環境変数、無ければ元のフォルダの .env から読む（値は表示しない）
@@ -26,25 +30,28 @@ export APP_CONFIG_CACHE="$work/no-config-cache.php"
 export APP_ENV=local APP_DEBUG=true APP_URL=https://mubiran.com APP_TIMEZONE=Asia/Tokyo CACHE_STORE=array LOG_CHANNEL=single
 export APP_KEY="base64:$(head -c 32 /dev/zero | base64)"
 
-[ -d vendor ] || composer install --no-interaction --prefer-dist --no-progress --quiet
+bash scripts/composer-sync.sh
 npm run build >"$work/build.log" 2>&1 || {
   # node_modules が別の OS 用（Docker で入れたものなど）だと rollup が見つからずに落ちる
   npm ci --no-audit --no-fund >"$work/build.log" 2>&1 && npm run build >>"$work/build.log" 2>&1 || { tail -30 "$work/build.log" >&2; exit 1; }
 }
 
-# 元のフォルダにあるポスター画像と TMDb の控えを使い回す（mac では複製しても容量を使わない）
-copy() { cp -Rc "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }
-if [ "$main" != "$PWD" ]; then
-  for d in public/posters static-details tmdb-series; do
-    [ -d "$main/storage/app/$d" ] && [ ! -d "storage/app/$d" ] && copy "$main/storage/app/$d" "storage/app/$d"
+# 元のフォルダにある控え（ポスター・作品の詳細・データベース）を worktree どうしで使い回す
+copy() { cp -Rc "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; } # mac では複製しても容量を使わない
+if [ "$mode" = --refresh ]; then
+  rm -rf storage/app/static-details storage/app/tmdb-series
+elif [ "$main" != "$PWD" ]; then
+  for d in "${caches[@]}"; do
+    if [ -d "$main/storage/app/$d" ] && [ ! -d "storage/app/$d" ]; then copy "$main/storage/app/$d" "storage/app/$d"; fi
   done
+  if [ -z "$mode" ] && [ ! -s "$work/db.sqlite" ] && [ -s "$shared/db.sqlite" ]; then
+    rm -rf "$work/history"
+    copy "$shared/history" "$work/history" && copy "$shared/db.sqlite" "$work/db.sqlite"
+  fi
 fi
 
-if [ "${1:-}" != --fetch ] && [ ! -s "$work/db.sqlite" ] && [ -s "$shared/db.sqlite" ]; then
-  mkdir -p "$work/history"
-  copy "$shared/history/." "$work/history/" && copy "$shared/db.sqlite" "$work/db.sqlite"
-fi
-if [ "${1:-}" = --fetch ] || [ ! -s "$work/db.sqlite" ]; then
+fetched=
+if [ -n "$mode" ] || [ ! -s "$work/db.sqlite" ]; then
   # 別のフォルダで最後まで取れてから入れ替える（途中で止まっても、前のデータを壊さず、欠けたデータも残さない）
   new="$work/new"
   rm -rf "$new"
@@ -64,19 +71,27 @@ if [ "${1:-}" = --fetch ] || [ ! -s "$work/db.sqlite" ]; then
   rm -rf "$work/history"
   mv "$new/history" "$work/history"
   mv -f "$new/db.sqlite" "$work/db.sqlite"
-  if [ ! -s "$shared/db.sqlite" ]; then
-    mkdir -p "$shared/history"
-    copy "$work/history/." "$shared/history/" && copy "$work/db.sqlite" "$shared/db.sqlite"
-  fi
+  fetched=1
 fi
 
 php artisan migrate --force --quiet
 php artisan site:export-static --skip-news 2>&1 | tee "$work/export.log" | tail -5
-# 増えた控えを元のフォルダにも足す（上書きはしない）。次の worktree では取得を待たずに済む
-if [ "$main" != "$PWD" ]; then
-  for d in public/posters static-details tmdb-series; do
-    [ -d "storage/app/$d" ] && mkdir -p "$main/storage/app/$d" && { cp -Rn "storage/app/$d/." "$main/storage/app/$d/" || true; }
+
+# 控えを元のフォルダに戻すのは、取得や整形のコードが既定のブランチと同じときだけ（作りかけのコードの結果を、ほかの worktree に広げない）
+base="$(git merge-base HEAD origin/features/movie_master)"
+if [ "$main" != "$PWD" ] && git diff --quiet "$base" -- app config database && [ -z "$(git ls-files --others --exclude-standard -- app config database)" ]; then
+  for d in "${caches[@]}"; do
+    if [ -d "storage/app/$d" ]; then mkdir -p "$main/storage/app/$d"; cp -Rn "storage/app/$d/." "$main/storage/app/$d/" || true; fi
   done
+  if [ -n "$fetched" ]; then
+    mkdir -p "$shared"
+    rm -rf "$shared/history.new"
+    copy "$work/history" "$shared/history.new" && copy "$work/db.sqlite" "$shared/db.sqlite.new"
+    rm -rf "$shared/history"
+    mv "$shared/history.new" "$shared/history"
+    mv -f "$shared/db.sqlite.new" "$shared/db.sqlite"
+  fi
 fi
-php artisan site:check-internal-links --output=dist
+
+php artisan site:check-internal-links --output=dist --strict
 echo "書き出し先: dist/（データの日時: $(date -r "$work/db.sqlite" '+%Y-%m-%d %H:%M')）"

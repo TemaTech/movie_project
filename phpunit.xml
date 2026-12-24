@@ -18,18 +18,22 @@
         </include>
     </source>
     <php>
+        <!--
+            テスト専用の固定値。.env・シェルの環境変数・設定のキャッシュがあっても、本物の DB・キー・記録を使わせない。
+            Laravel は $_SERVER を先に読むので、env ではなく server で上書きする（env だけだとシェルの値が勝つ）。
+            モデルが接続名 mysql を固定で使うので、接続名はそのままで中身だけメモリ上の SQLite にする。
+        -->
+        <server name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" force="true"/>
+        <server name="APP_CONFIG_CACHE" value="bootstrap/cache/no-config-in-tests.php" force="true"/>
+        <server name="DB_CONNECTION" value="mysql" force="true"/>
+        <server name="DB_URL" value="sqlite:///:memory:" force="true"/>
+        <server name="DB_DATABASE" value=":memory:" force="true"/>
+        <server name="TMDB_API_KEY" value="" force="true"/>
+        <server name="LOG_CHANNEL" value="null" force="true"/>
         <env name="APP_ENV" value="testing"/>
-        <!-- テスト専用の固定値。.env や MySQL が無くても全部通るようにする -->
-        <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_STORE" value="array"/>
-        <!-- モデルが接続名 mysql を固定で使うので、接続名はそのままで中身だけメモリ上の SQLite にする -->
-        <env name="DB_CONNECTION" value="mysql" force="true"/>
-        <env name="DB_URL" value="sqlite:///:memory:" force="true"/>
-        <env name="DB_DATABASE" value=":memory:" force="true"/>
-        <!-- 設定のキャッシュがあると上の値が無視され、RefreshDatabase が本物の MySQL を消すので、使わせない -->
-        <env name="APP_CONFIG_CACHE" value="bootstrap/cache/no-config-in-tests.php" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

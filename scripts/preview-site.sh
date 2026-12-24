@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 公開サイト（静的サイト）を MySQL も Docker も使わずに手元で書き出し、内部リンク切れがあれば失敗で終わる。
 #   bash scripts/preview-site.sh            書き出すだけ（数秒。データは前に取ったものを使う）
-#   bash scripts/preview-site.sh --fetch    ランキングを取り直す（5分ほど。ランキングの取得を変えたとき・データが古いとき）
+#   bash scripts/preview-site.sh --fetch    ランキングを取り直す（7分ほど。ランキングの取得を変えたとき・データが古いとき）
 #   bash scripts/preview-site.sh --refresh  作品の詳細・シリーズの控えも捨てて全部取り直す（20分ほど。その取得や整形を変えたとき）
 # このパソコンで初めて流すときも20分ほどかかるので、バックグラウンドで流す。
 # 見るとき: php -S 127.0.0.1:8123 -t dist

@@ -6,6 +6,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 
 class TmdbClient
 {
@@ -250,6 +251,6 @@ class TmdbClient
             $seconds = max($seconds, 10);
         }
 
-        sleep($seconds);
+        Sleep::for($seconds)->seconds();
     }
 }

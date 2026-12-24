@@ -10,21 +10,19 @@ use InvalidArgumentException;
  * 説明と出典は detailsItems() で「計算方法と出典」に畳む。
  *
  * - 横軸は公開からの日数、縦軸は累計の興行収入。
- * - 実績: data/forecasts/japan.json の trend.actuals（公式発表の節目。手で足す）を点と実線で描く。
- * - 自動の値: ビルドごとに記録している Wikipedia の掲載値（data/history）を白抜きの点で描く（凡例は「実績」にまとめる）。
+ * - 実績: data/forecasts/（japan.json・global.json）の trend.actuals（公式発表の節目。手で足す）を点と実線で描く。
+ * - 自動の値: ビルドごとに記録している値（data/history。日本は Wikipedia、世界は TMDB の掲載値）を白抜きの点で描く（凡例は「実績」にまとめる）。
  *   減った値・急に何倍にもなった値・公開前の値は捨て、前の値のまま続ける。
  * - 予想: 最新の点から OpeningForecast の低め〜高めを帯で塗り、中央を点線で描く。
  *   途中の曲がり方は trend.curve.films（過去作の「公開◯日間で◯億円」）を平均した形を借りる。
- * - 日本歴代の近い順位の横線（最大3本）を、日本ランキングの現在の金額から引く。
+ * - 歴代の近い順位の横線（最大3本）を、同じ市場のランキングの現在の金額から引く。
+ * - 金額の単位と文言は、予想の対象の市場（ForecastMarket）で切り替える。
  *
  * 外部ライブラリや JS は使わず、ビルド時に SVG の文字列を作るだけ。
  * 材料がおかしいときは InvalidArgumentException を投げる（呼び出し側でグラフなしにする）。
  */
 class TrendForecastChart
 {
-    /** 1作品の累計としてありえない額（1000億円）。これ以上は入力ミスとみなす。 */
-    public const MAX_YEN = 100_000_000_000;
-
     /** 自動の値が、直前の値から何倍を超えて増えたら捨てるか。 */
     public const AUTO_MAX_JUMP = 3.0;
 
@@ -66,14 +64,15 @@ class TrendForecastChart
     /**
      * グラフの中身を作る。
      *
-     * @param  array<string, mixed>  $trend  data/forecasts/japan.json の trend
+     * @param  array<string, mixed>  $trend  設定の trend（OpeningForecast::load で金額のキーをそろえたもの）
      * @param  array<string, mixed>  $forecast  OpeningForecast::compute の結果
-     * @param  list<array<string, mixed>>  $rankingMovies  日本ランキング（id・title・boxOffice）
+     * @param  list<array<string, mixed>>  $rankingMovies  同じ市場のランキング（id・title・boxOffice）
      * @param  list<mixed>  $autoPoints  記録済みの自動の値（at・boxOffice）。pageHistory.sparkline
      * @return array<string, mixed>
      */
     public static function build(array $trend, array $forecast, array $rankingMovies, array $autoPoints = []): array
     {
+        $market = $forecast['market'] ?? ForecastMarket::Japan;
         $release = self::date($trend['releaseDate'] ?? null);
         if ($release === null) {
             throw new InvalidArgumentException('trend.releaseDate が YYYY-MM-DD ではありません');
@@ -84,9 +83,9 @@ class TrendForecastChart
             $axisDays = self::DEFAULT_AXIS_DAYS;
         }
 
-        $actuals = self::validateActuals($trend['actuals'] ?? null, $releaseDate);
+        $actuals = self::validateActuals($trend['actuals'] ?? null, $releaseDate, $market);
         $lastActual = $actuals[array_key_last($actuals)];
-        $auto = self::autoPoints($autoPoints, $releaseDate, $lastActual, $axisDays);
+        $auto = self::autoPoints($autoPoints, $releaseDate, $lastActual, $axisDays, $market);
 
         $start = $auto !== [] ? $auto[array_key_last($auto)] : $lastActual;
         $shape = self::curveShape($trend['curve'] ?? null, $axisDays);
@@ -94,16 +93,16 @@ class TrendForecastChart
 
         $scenarios = [];
         foreach (array_keys(self::SCENARIO_LABELS) as $key) {
-            $final = (int) ($forecast['scenarios'][$key]['amountYen'] ?? 0);
+            $final = (int) ($forecast['scenarios'][$key]['amount'] ?? 0);
             if ($final <= 0) {
                 throw new InvalidArgumentException("予想の {$key} がありません");
             }
-            $effective = max($final, (int) $start['amountYen']);
+            $effective = max($final, (int) $start['amount']);
             $scenarios[$key] = [
-                'finalYen' => $final,
-                'endYen' => $effective,
+                'finalAmount' => $final,
+                'endAmount' => $effective,
                 'reached' => $effective > $final,
-                'points' => self::projection($start['day'], (int) $start['amountYen'], $effective, $g, $axisDays),
+                'points' => self::projection($start['day'], (int) $start['amount'], $effective, $g, $axisDays),
             ];
         }
 
@@ -111,15 +110,16 @@ class TrendForecastChart
         $lines = self::rankLines(
             $rankingMovies,
             $movieId,
-            min(array_column($scenarios, 'endYen')),
-            max(array_column($scenarios, 'endYen')),
-            (int) $start['amountYen'],
+            min(array_column($scenarios, 'endAmount')),
+            max(array_column($scenarios, 'endAmount')),
+            (int) $start['amount'],
             is_array($trend['shortTitles'] ?? null) ? $trend['shortTitles'] : [],
         );
 
         $autoSource = is_array($trend['autoSource'] ?? null) ? $trend['autoSource'] : [];
 
         return [
+            'market' => $market,
             'movieId' => $movieId,
             'title' => (string) ($forecast['title'] ?? ''),
             'releaseDate' => $releaseDate,
@@ -127,7 +127,6 @@ class TrendForecastChart
             'actuals' => $actuals,
             'auto' => $auto,
             'autoSource' => [
-                'name' => is_string($autoSource['name'] ?? null) ? $autoSource['name'] : 'Wikipedia の掲載値（自動で記録）',
                 'url' => is_string($autoSource['url'] ?? null) && str_starts_with($autoSource['url'], 'https://') ? $autoSource['url'] : '',
             ],
             'start' => $start,
@@ -143,7 +142,7 @@ class TrendForecastChart
      *
      * @return list<array<string, mixed>>
      */
-    public static function validateActuals(mixed $actuals, string $releaseDate): array
+    public static function validateActuals(mixed $actuals, string $releaseDate, ForecastMarket $market = ForecastMarket::Japan): array
     {
         if (! is_array($actuals) || $actuals === [] || ! array_is_list($actuals)) {
             throw new InvalidArgumentException('trend.actuals が空です');
@@ -163,9 +162,9 @@ class TrendForecastChart
             if ($date->lessThan($release)) {
                 throw new InvalidArgumentException("actuals の{$n}行目の date が公開日より前です");
             }
-            $amount = $row['amountYen'] ?? null;
-            if (! is_int($amount) || $amount <= 0 || $amount > self::MAX_YEN) {
-                throw new InvalidArgumentException("actuals の{$n}行目の amountYen が正しくありません");
+            $amount = $row['amount'] ?? null;
+            if (! is_int($amount) || $amount <= 0 || $amount > $market->maxAmount()) {
+                throw new InvalidArgumentException("actuals の{$n}行目の金額が正しくありません（単位付きのキーと範囲を確かめてください）");
             }
             $sources = self::httpsSources($row['sources'] ?? null);
             if ($sources === []) {
@@ -175,17 +174,17 @@ class TrendForecastChart
                 if ($date->lessThanOrEqualTo($previous['dateObj'])) {
                     throw new InvalidArgumentException("actuals の{$n}行目の date が前の行より古いか同じです（古い順に並べてください）");
                 }
-                if ($amount < $previous['amountYen']) {
+                if ($amount < $previous['amount']) {
                     throw new InvalidArgumentException("actuals の{$n}行目の累計が前の行より減っています");
                 }
             }
             $day = (int) $release->diffInDays($date) + 1;
-            $label = is_string($row['label'] ?? null) && trim($row['label']) !== '' ? trim($row['label']) : self::oku($amount);
+            $label = is_string($row['label'] ?? null) && trim($row['label']) !== '' ? trim($row['label']) : self::oku($amount, $market);
             $current = [
                 'date' => $date->format('Y-m-d'),
                 'dateObj' => $date,
                 'day' => $day,
-                'amountYen' => $amount,
+                'amount' => $amount,
                 'label' => $label,
                 'announcedOn' => is_string($row['announcedOn'] ?? null) ? $row['announcedOn'] : '',
                 'announcedBy' => is_string($row['announcedBy'] ?? null) ? $row['announcedBy'] : '',
@@ -204,15 +203,20 @@ class TrendForecastChart
     }
 
     /**
-     * 自動で記録した値（Wikipedia の掲載値）のうち、最後の公式発表より後で、より大きく、
+     * 自動で記録した値のうち、最後の公式発表より後で、より大きく、
      * おかしくないものだけを残す。おかしい値は捨てて、前の値のまま続ける。
      *
      * @param  list<mixed>  $points
      * @param  array<string, mixed>  $lastActual
-     * @return list<array{day: int, date: string, at: string, amountYen: int, kind: string}>
+     * @return list<array{day: int, date: string, at: string, amount: int, kind: string}>
      */
-    public static function autoPoints(array $points, string $releaseDate, array $lastActual, int $axisDays): array
-    {
+    public static function autoPoints(
+        array $points,
+        string $releaseDate,
+        array $lastActual,
+        int $axisDays,
+        ForecastMarket $market = ForecastMarket::Japan,
+    ): array {
         $release = self::date($releaseDate);
         $rows = [];
         foreach ($points as $point) {
@@ -228,27 +232,27 @@ class TrendForecastChart
             } catch (\Throwable) {
                 continue;
             }
-            $rows[] = ['at' => $at, 'amountYen' => $amount];
+            $rows[] = ['at' => $at, 'amount' => $amount];
         }
         usort($rows, fn (array $a, array $b) => $a['at']->getTimestamp() <=> $b['at']->getTimestamp());
 
         $kept = [];
         $previousDay = (int) $lastActual['day'];
-        $previousAmount = (int) $lastActual['amountYen'];
+        $previousAmount = (int) $lastActual['amount'];
         foreach ($rows as $row) {
             $day = (int) $release->diffInDays($row['at']->startOfDay()) + 1;
             if ($row['at']->lessThan($release) || $day <= $previousDay || $day > $axisDays) {
                 continue;
             }
-            $amount = $row['amountYen'];
-            if ($amount <= $previousAmount || $amount > self::MAX_YEN || $amount > $previousAmount * self::AUTO_MAX_JUMP) {
+            $amount = $row['amount'];
+            if ($amount <= $previousAmount || $amount > $market->maxAmount() || $amount > $previousAmount * self::AUTO_MAX_JUMP) {
                 continue;
             }
             $kept[] = [
                 'day' => $day,
                 'date' => $row['at']->format('Y-m-d'),
                 'at' => $row['at']->toIso8601String(),
-                'amountYen' => $amount,
+                'amount' => $amount,
                 'kind' => 'auto',
             ];
             $previousDay = $day;
@@ -279,12 +283,12 @@ class TrendForecastChart
             }
             $films[] = [
                 'title' => trim((string) $film['title']),
-                'finalYen' => (int) $film['finalYen'],
+                'finalAmount' => (int) $film['finalAmount'],
                 'finalDay' => $knots[array_key_last($knots)][0],
                 'finalDayAssumed' => ! is_int($film['finalDay'] ?? null),
                 'milestones' => array_map(fn (array $m) => [
                     'day' => (int) $m['day'],
-                    'amountYen' => (int) $m['amountYen'],
+                    'amount' => (int) $m['amount'],
                     'sources' => self::httpsSources($m['sources'] ?? null),
                 ], $film['milestones']),
                 'knots' => $knots,
@@ -361,12 +365,12 @@ class TrendForecastChart
     }
 
     /**
-     * 日本歴代の順位の横線（最大 MAX_RANK_LINES 本）。低め〜高めの範囲に入る順位を先に選び、
+     * 歴代の順位の横線（最大 MAX_RANK_LINES 本）。低め〜高めの範囲に入る順位を先に選び、
      * 残りをすぐ上・すぐ下の順位で埋める。作品名は shortTitles（作品ID => 短い名前）があれば使う。
      *
      * @param  list<array<string, mixed>>  $rankingMovies
      * @param  array<string, mixed>  $shortTitles
-     * @return list<array{rank: int, title: string, amountYen: int}>
+     * @return list<array{rank: int, title: string, amount: int}>
      */
     public static function rankLines(array $rankingMovies, string $movieId, int $low, int $high, int $floor, array $shortTitles = []): array
     {
@@ -380,20 +384,20 @@ class TrendForecastChart
             $title = trim((string) ($movie['title'] ?? ''));
             if ($amount > 0 && $title !== '') {
                 $short = is_string($shortTitles[$id] ?? null) && trim($shortTitles[$id]) !== '' ? trim($shortTitles[$id]) : self::shortTitle($title);
-                $others[] = ['title' => $short, 'amountYen' => $amount];
+                $others[] = ['title' => $short, 'amount' => $amount];
             }
         }
-        usort($others, fn (array $a, array $b) => $b['amountYen'] <=> $a['amountYen']);
+        usort($others, fn (array $a, array $b) => $b['amount'] <=> $a['amount']);
 
         $above = null;
         $inside = [];
         $below = null;
         foreach ($others as $row) {
-            if ($row['amountYen'] > $high) {
+            if ($row['amount'] > $high) {
                 $above = $row;
-            } elseif ($row['amountYen'] >= $low) {
+            } elseif ($row['amount'] >= $low) {
                 $inside[] = $row;
-            } elseif ($below === null && $row['amountYen'] > $floor) {
+            } elseif ($below === null && $row['amount'] > $floor) {
                 $below = $row;
             }
         }
@@ -407,9 +411,9 @@ class TrendForecastChart
         }
 
         return array_map(fn (array $row) => [
-            'rank' => OpeningForecast::rankFor($row['amountYen'], $rankingMovies, $movieId),
+            'rank' => OpeningForecast::rankFor($row['amount'], $rankingMovies, $movieId),
             'title' => $row['title'],
-            'amountYen' => $row['amountYen'],
+            'amount' => $row['amount'],
         ], $picked);
     }
 
@@ -426,6 +430,8 @@ class TrendForecastChart
             .'<ul class="movie-trend-legend" aria-hidden="true">'
             .'<li><span class="movie-trend-key is-actual"></span>実績</li>'
             .'<li><span class="movie-trend-key is-forecast"></span>予想</li>'
+            // 図の中は「億」だけなので、円ではない市場では単位を書き添える
+            .($model['market'] === ForecastMarket::Japan ? '' : '<li>単位: '.$model['market']->unit().'</li>')
             .'</ul>'
             .'</figure>';
     }
@@ -437,28 +443,29 @@ class TrendForecastChart
      */
     public static function detailsItems(array $model): string
     {
+        $market = $model['market'];
         $official = [];
         foreach ($model['actuals'] as $row) {
-            $official[] = self::e(self::shortLabel($row)).'（'.self::links($row['sources']).'）';
+            $official[] = self::e(self::shortLabel($row, $market)).'（'.self::links($row['sources']).'）';
         }
         $items = '<li>グラフの実績（公式発表）: '.implode('、', $official).'</li>';
 
         if ($model['auto'] !== []) {
             $last = $model['auto'][array_key_last($model['auto'])];
             $source = $model['autoSource']['url'] !== ''
-                ? '<a href="'.self::e($model['autoSource']['url']).'" target="_blank" rel="noreferrer">Wikipedia</a>'
-                : 'Wikipedia';
-            $items .= '<li>白抜きの点: '.$source.'の掲載値を自動で記録したもの（最新は'.self::e(self::jpDate($last['date'])).'に'.self::e(self::oku($last['amountYen'])).'）。公式発表ではなく、記録した日に置いています。</li>';
+                ? '<a href="'.self::e($model['autoSource']['url']).'" target="_blank" rel="noreferrer">'.self::e($market->autoSourceName()).'</a>'
+                : self::e($market->autoSourceName());
+            $items .= '<li>白抜きの点: '.$source.'の掲載値を自動で記録したもの（最新は'.self::e(self::jpDate($last['date'])).'に'.self::e(self::oku($last['amount'], $market)).'）。公式発表ではなく、記録した日に置いています。</li>';
         }
 
         $s = $model['scenarios'];
-        $items .= '<li>予想の線: 最新の点から公開'.$model['axisDays'].'日目に低め約'.self::e(self::oku($s['low']['endYen']))
-            .'〜高め約'.self::e(self::oku($s['high']['endYen'])).'へ伸ばした線（真ん中の点線は中央の約'.self::e(self::oku($s['mid']['endYen'])).'）。</li>';
+        $items .= '<li>予想の線: 最新の点から公開'.$model['axisDays'].'日目に低め約'.self::e(self::oku($s['low']['endAmount'], $market))
+            .'〜高め約'.self::e(self::oku($s['high']['endAmount'], $market)).'へ伸ばした線（真ん中の点線は中央の約'.self::e(self::oku($s['mid']['endAmount'], $market)).'）。</li>';
 
         $reached = [];
         foreach ($model['scenarios'] as $key => $scenario) {
             if ($scenario['reached']) {
-                $reached[] = self::SCENARIO_LABELS[$key].'（'.self::oku($scenario['finalYen']).'）';
+                $reached[] = self::SCENARIO_LABELS[$key].'（'.self::oku($scenario['finalAmount'], $market).'）';
             }
         }
         if ($reached !== []) {
@@ -472,16 +479,16 @@ class TrendForecastChart
             foreach ($model['shape']['films'] as $film) {
                 $steps = [];
                 foreach ($film['milestones'] as $m) {
-                    $steps[] = ($m['day'] === 1 ? '初日' : $m['day'].'日間').self::e(self::okuShort($m['amountYen'])).'（'.self::links($m['sources']).'）';
+                    $steps[] = ($m['day'] === 1 ? '初日' : $m['day'].'日間').self::e(self::okuShort($m['amount'], $market)).'（'.self::links($m['sources']).'）';
                 }
-                $films[] = '<li>'.self::e($film['title']).': '.implode('、', $steps).' → 最終'.self::e(self::okuShort($film['finalYen'])).'</li>';
+                $films[] = '<li>'.self::e($film['title']).': '.implode('、', $steps).' → 最終'.self::e(self::okuShort($film['finalAmount'], $market)).'</li>';
             }
             $items .= '<li>途中の曲がり方: 下の'.count($model['shape']['films']).'本の「累計÷最終」の平均の形を借りました（終わった日が分からない作品は'
                 .$model['shape']['assumedFinalDay'].'日目と仮定）。<ul>'.implode('', $films).'</ul></li>';
         }
 
         if ($model['lines'] !== []) {
-            $items .= '<li>横線: このサイトの日本ランキングの現在の金額（この作品自身は除く）。</li>';
+            $items .= '<li>横線: このサイトの'.$market->label().'ランキングの現在の金額（この作品自身は除く）。</li>';
         }
 
         return $items;
@@ -494,17 +501,18 @@ class TrendForecastChart
      */
     public static function summary(array $model): string
     {
-        $actuals = array_map(fn (array $row) => self::shortLabel($row), $model['actuals']);
+        $market = $model['market'];
+        $actuals = array_map(fn (array $row) => self::shortLabel($row, $market), $model['actuals']);
         $text = '実績: '.implode('、', $actuals).'。';
         if ($model['auto'] !== []) {
             $last = $model['auto'][array_key_last($model['auto'])];
-            $text .= 'Wikipediaの掲載値: '.$last['day'].'日目に'.self::okuShort($last['amountYen']).'。';
+            $text .= $market->autoSourceName().'の掲載値: '.$last['day'].'日目に'.self::okuShort($last['amount'], $market).'。';
         }
         $s = $model['scenarios'];
         $text .= '予想（試算で公式の数字ではありません）: 公開'.$model['axisDays'].'日目に約'
-            .self::roundedRange($s['low']['endYen'], $s['high']['endYen']).'億円。';
+            .self::roundedRange($s['low']['endAmount'], $s['high']['endAmount']).$market->unit().'。';
         if ($model['lines'] !== []) {
-            $text .= '横線: '.implode('、', array_map(fn (array $l) => self::lineLabel($l), $model['lines'])).'。';
+            $text .= '横線: '.implode('、', array_map(fn (array $l) => self::lineLabel($l, $market), $model['lines'])).'。';
         }
 
         return $text;
@@ -515,10 +523,11 @@ class TrendForecastChart
      */
     public static function svg(array $model): string
     {
+        $market = $model['market'];
         $axisDays = (int) $model['axisDays'];
         $s = $model['scenarios'];
         $hasBand = $s['high']['points'] !== [] && $s['low']['points'] !== [];
-        $range = self::roundedRange($s['low']['endYen'], $s['high']['endYen']).'億';
+        $range = self::roundedRange($s['low']['endAmount'], $s['high']['endAmount']).'億';
         // 右端の幅のラベルがはみ出さないよう、右余白をその幅から決める
         $padR = max(self::PAD_R_MIN, $hasBand ? self::textWidth($range, self::FONT, true) + 10 : 0);
         $plotW = self::W - self::PAD_L - $padR;
@@ -527,8 +536,8 @@ class TrendForecastChart
         $xRight = self::PAD_L + $plotW;
 
         $top = max(
-            max(array_column($model['scenarios'], 'endYen')),
-            $model['lines'] === [] ? 0 : max(array_column($model['lines'], 'amountYen')),
+            max(array_column($model['scenarios'], 'endAmount')),
+            $model['lines'] === [] ? 0 : max(array_column($model['lines'], 'amount')),
         ) * 1.06;
         [$yMax, $step] = self::yScale($top);
 
@@ -564,15 +573,15 @@ class TrendForecastChart
 
         // 最新の点の金額のラベル（重なりの判定にも使う）
         $start = $model['start'];
-        $startText = ($start['day'] === 1 ? '初日' : $start['day'].'日間').' '.self::okuShort((int) $start['amountYen']);
+        $startText = ($start['day'] === 1 ? '初日' : $start['day'].'日間').' '.self::okuShort((int) $start['amount'], $market);
         $startX = $x($start['day']) + 8;
-        $startBase = $y($start['amountYen']) + 5;
+        $startBase = $y($start['amount']) + 5;
         $taken = [[$startX - 2, $startBase - $fs - 1, $startX + self::textWidth($startText, $fs) + 2, $startBase + 4]];
 
-        // 日本歴代の順位の横線（近すぎる線は重なるので省く）
+        // 歴代の順位の横線（近すぎる線は重なるので省く）
         $rankYs = [];
         foreach ($model['lines'] as $line) {
-            $ly = $y($line['amountYen']);
+            $ly = $y($line['amount']);
             foreach ($rankYs as $py) {
                 if (abs($py - $ly) < $fs + 3) {
                     continue 2;
@@ -585,11 +594,11 @@ class TrendForecastChart
         // いちばん少ない所に置く。どこも重なるときも、地の色の矩形を敷いて文字の上に帯が来ないようにする。
         $rankLabels = '';
         foreach ($model['lines'] as $line) {
-            $ly = $y($line['amountYen']);
+            $ly = $y($line['amount']);
             if (! in_array($ly, $rankYs, true)) {
                 continue;
             }
-            $text = self::lineLabel($line);
+            $text = self::lineLabel($line, $market);
             $w = self::textWidth($text, $fs);
             $best = null;
             foreach ([[true, 'left'], [true, 'right'], [false, 'right'], [false, 'left']] as [$above, $side]) {
@@ -624,26 +633,26 @@ class TrendForecastChart
             $band = array_merge($s['high']['points'], array_reverse($s['low']['points']));
             $out .= '<polygon points="'.$pts($band).'" fill="'.self::GOLD.'" fill-opacity="0.18"/>';
             $out .= '<polyline points="'.$pts($s['mid']['points']).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2" stroke-dasharray="7 5"/>';
-            $out .= '<text x="'.$f($xRight + 5).'" y="'.$f($y($s['mid']['endYen']) + 5).'" font-size="'.$fs.'" font-weight="bold" fill="'.self::GOLD.'">'.self::e($range).'</text>';
+            $out .= '<text x="'.$f($xRight + 5).'" y="'.$f($y($s['mid']['endAmount']) + 5).'" font-size="'.$fs.'" font-weight="bold" fill="'.self::GOLD.'">'.self::e($range).'</text>';
         }
 
         // 実績（公式）の実線と点
         $actualPts = [[0, 0]];
         foreach ($model['actuals'] as $row) {
-            $actualPts[] = [$row['day'], $row['amountYen']];
+            $actualPts[] = [$row['day'], $row['amount']];
         }
         $out .= '<polyline points="'.$pts($actualPts).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2.5" stroke-linejoin="round"/>';
         foreach ($model['actuals'] as $row) {
-            $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amountYen'])).'" r="4.5" fill="'.self::GOLD.'"/>';
+            $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amount'])).'" r="4.5" fill="'.self::GOLD.'"/>';
         }
 
         // 自動で記録した値（白抜きの点。凡例は「実績」にまとめ、違いは「計算方法と出典」に書く）
         if ($model['auto'] !== []) {
             $lastActual = $model['actuals'][array_key_last($model['actuals'])];
-            $autoPts = array_merge([[$lastActual['day'], $lastActual['amountYen']]], array_map(fn (array $r) => [$r['day'], $r['amountYen']], $model['auto']));
+            $autoPts = array_merge([[$lastActual['day'], $lastActual['amount']]], array_map(fn (array $r) => [$r['day'], $r['amount']], $model['auto']));
             $out .= '<polyline points="'.$pts($autoPts).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2" stroke-opacity="0.8"/>';
             foreach ($model['auto'] as $row) {
-                $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amountYen'])).'" r="4.5" fill="'.self::BG.'" stroke="'.self::GOLD.'" stroke-width="2"/>';
+                $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amount'])).'" r="4.5" fill="'.self::BG.'" stroke="'.self::GOLD.'" stroke-width="2"/>';
             }
         }
 
@@ -662,31 +671,33 @@ class TrendForecastChart
     }
 
     /**
-     * 短い金額（グラフ用）。10億円以上は整数、それ未満は小数1桁。$bare なら「億」を付けない。
+     * 短い金額（グラフ用。「億」まで）。日本は10億円以上を整数、それ未満を小数1桁。世界は桁が小さいので常に小数1桁。
      */
-    public static function okuShort(int $yen, bool $bare = false): string
+    public static function okuShort(int $value, ForecastMarket $market = ForecastMarket::Japan): string
     {
-        $oku = $yen / 100_000_000;
-        $text = $oku >= 10 ? number_format(round($oku)) : rtrim(rtrim(number_format($oku, 1), '0'), '.');
+        $oku = $value / 100_000_000;
+        $text = $oku >= 10 && $market === ForecastMarket::Japan
+            ? number_format(round($oku))
+            : (string) preg_replace('/\.0$/', '', number_format($oku, 1));
 
-        return $bare ? $text : $text.'億';
+        return $text.'億';
     }
 
     /**
      * 結論の1行やグラフに出す、丸めた金額の幅（「億」は付けない）。例: 285.5億〜341.9億 → 「290〜340」。
-     * 100億円以上は10億円単位、それ未満は1億円単位。同じになれば1つだけ。
+     * 100億以上は10億単位、それ未満は1億単位。同じになれば1つだけ。
      */
-    public static function roundedRange(int $lowYen, int $highYen): string
+    public static function roundedRange(int $low, int $high): string
     {
-        $round = function (int $yen): string {
-            $oku = $yen / 100_000_000;
+        $round = function (int $value): string {
+            $oku = $value / 100_000_000;
 
             return number_format($oku >= 100 ? round($oku / 10) * 10 : round($oku));
         };
-        $low = $round($lowYen);
-        $high = $round($highYen);
+        $lowText = $round($low);
+        $highText = $round($high);
 
-        return $low === $high ? $high : $low.'〜'.$high;
+        return $lowText === $highText ? $highText : $lowText.'〜'.$highText;
     }
 
     /**
@@ -701,32 +712,27 @@ class TrendForecastChart
     }
 
     /**
-     * @param  array{rank: int, title: string, amountYen: int}  $line
+     * @param  array{rank: int, title: string, amount: int}  $line
      */
-    private static function lineLabel(array $line): string
+    private static function lineLabel(array $line, ForecastMarket $market): string
     {
-        return $line['rank'].'位 '.$line['title'].' '.self::okuShort($line['amountYen']);
+        return $line['rank'].'位 '.$line['title'].' '.self::okuShort($line['amount'], $market);
     }
 
     /**
-     * 金額の表示。100億円以上で short のときは整数に丸める。
+     * 金額の表示。桁数はランキングの表示と同じ（日本は小数1桁の億円、世界は小数2桁の億ドル）。
      */
-    public static function oku(int $yen, bool $short = false): string
+    public static function oku(int $value, ForecastMarket $market = ForecastMarket::Japan): string
     {
-        $oku = $yen / 100_000_000;
-        if ($short && $oku >= 100) {
-            return number_format($oku, 0).'億';
-        }
-
-        return number_format($oku, 1).'億円';
+        return number_format($value / 100_000_000, $market === ForecastMarket::Japan ? 1 : 2).$market->unit();
     }
 
     /**
-     * @return array{0: int, 1: int} 縦軸の上端と目盛りの間隔（円）
+     * @return array{0: int, 1: int} 縦軸の上端と目盛りの間隔
      */
     private static function yScale(float $top): array
     {
-        foreach ([10, 20, 25, 50, 100, 200] as $okuStep) {
+        foreach ([1, 2, 5, 10, 20, 25, 50, 100, 200] as $okuStep) {
             $step = $okuStep * 100_000_000;
             $count = (int) ceil($top / $step);
             if ($count <= 5) {
@@ -770,11 +776,11 @@ class TrendForecastChart
     /**
      * @param  array<string, mixed>  $row
      */
-    private static function shortLabel(array $row): string
+    private static function shortLabel(array $row, ForecastMarket $market): string
     {
         $head = $row['day'] === 1 ? '初日' : $row['day'].'日間';
 
-        return $head.' '.self::oku((int) $row['amountYen']);
+        return $head.' '.self::oku((int) $row['amount'], $market);
     }
 
     /**
@@ -881,19 +887,19 @@ class TrendForecastChart
     private static function filmKnots(array $film, int $assumedFinalDay): ?array
     {
         $title = is_string($film['title'] ?? null) ? trim($film['title']) : '';
-        $final = $film['finalYen'] ?? null;
+        $final = $film['finalAmount'] ?? null;
         $milestones = $film['milestones'] ?? null;
         if ($title === '' || ! is_int($final) || $final <= 0 || ! is_array($milestones) || $milestones === [] || ! array_is_list($milestones)) {
             return null;
         }
         $knots = [[0, 0.0]];
         foreach ($milestones as $m) {
-            if (! is_array($m) || ! is_int($m['day'] ?? null) || ! is_int($m['amountYen'] ?? null) || self::httpsSources($m['sources'] ?? null) === []) {
+            if (! is_array($m) || ! is_int($m['day'] ?? null) || ! is_int($m['amount'] ?? null) || self::httpsSources($m['sources'] ?? null) === []) {
                 return null;
             }
             [$lastDay, $lastRatio] = $knots[array_key_last($knots)];
-            $ratio = $m['amountYen'] / $final;
-            if ($m['day'] <= $lastDay || $m['amountYen'] <= 0 || $ratio > 1.0 || $ratio < $lastRatio) {
+            $ratio = $m['amount'] / $final;
+            if ($m['day'] <= $lastDay || $m['amount'] <= 0 || $ratio > 1.0 || $ratio < $lastRatio) {
                 return null;
             }
             $knots[] = [$m['day'], $ratio];

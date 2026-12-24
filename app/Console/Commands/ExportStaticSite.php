@@ -11,6 +11,7 @@ use App\Services\BoxOffice\Contracts\RegistryRepository;
 use App\Services\BoxOffice\HistoryRecorder;
 use App\Services\BoxOffice\Insights;
 use App\Services\BoxOffice\MovieIdentity;
+use App\Services\BoxOffice\ForecastMarket;
 use App\Services\BoxOffice\OpeningForecast;
 use App\Services\BoxOffice\TrendForecastChart;
 use App\Services\BoxOffice\RegionalReleaseDate;
@@ -74,7 +75,7 @@ class ExportStaticSite extends Command
 
     /**
      * 公開中作品の最終興行収入の予想（試算）。作品ID => OpeningForecast::compute の結果。
-     * 設定（data/forecasts/japan.json）が無い・期限切れなら空。
+     * 設定（data/forecasts/japan.json・global.json）が無い・期限切れなら空。日本と世界の作品IDは重ならない。
      *
      * @var array<string, array<string, mixed>>
      */
@@ -153,8 +154,10 @@ class ExportStaticSite extends Command
         $history = HistoryRecorder::fromConfig();
         [$global, $globalInsights] = $this->attachInsights('global', $global, $history);
         [$japan, $japanInsights] = $this->attachInsights('japan', $japan, $history);
-        $this->attachForecasts($japan);
+        $this->attachForecasts($japan, ForecastMarket::Japan);
+        $this->attachForecasts($global, ForecastMarket::Global);
         $japanInsights = $this->attachNowForecastBadges($japanInsights);
+        $globalInsights = $this->attachNowForecastBadges($globalInsights);
 
         $this->activeSeries = [
             'global' => $this->buildActiveSeries($globalInsights, false),
@@ -3184,7 +3187,7 @@ XML);
         $rankValue = $this->formatRankValue($movie['rank'] ?? null);
         $titleQualifier = $this->movieSeoTitleQualifier($movie, $isJapan, $rankLabel, $rankValue);
         // 予想欄がある作品だけ「最終予想・推移」を足す。予想額は公式の数字と誤解されないよう title・description に入れない。
-        $hasForecast = $this->movieHasForecast($movie, $isJapan);
+        $hasForecast = $this->movieHasForecast($movie);
         $forecastTitleBit = $hasForecast ? '・'.self::FORECAST_SEO_LABEL : '';
         $pageTitle = "{$title} の興行収入 {$movie['revenue']}{$forecastTitleBit} | {$titleQualifier} - MUBIRAN";
         $robots = SeriesCatalog::movieIsIndexable($movie) ? 'index, follow' : 'noindex, follow';
@@ -3263,7 +3266,7 @@ XML);
         $eHomeUrl = $this->h($homeUrl);
         $footerInner = $this->siteFooterInnerHtml();
         $historyHtml = $this->movieHistoryHtml($movie, $isJapan);
-        $forecastHtml = $this->movieForecastHtml($movie, $isJapan);
+        $forecastHtml = $this->movieForecastHtml($movie);
         $heading = $this->h($title.'の興行収入');
         $backParts = [];
         if (! empty($movie['isActive'])) {
@@ -3375,61 +3378,71 @@ HTML;
     }
 
     /**
-     * data/forecasts/japan.json の予想を日本ランキングの行に結び付ける。
-     * ランキングの順位・金額は変えず、/japan/ の行に出す短い印（forecastBadge）だけを足す。
+     * data/forecasts/ の予想（日本は japan.json、世界は global.json）を同じ市場のランキングの行に結び付ける。
+     * ランキングの順位・金額は変えず、ランキングの行に出す短い印（forecastBadge）だけを足す。
      * 設定が読めない・期限切れ・作品がランキングに無いときは何もしない。
      *
-     * @param  list<array<string, mixed>>  $japan
+     * @param  list<array<string, mixed>>  $movies
      */
-    private function attachForecasts(array &$japan, ?string $configPath = null): void
+    private function attachForecasts(array &$movies, ForecastMarket $market, ?string $configPath = null): void
     {
-        $this->forecasts = [];
-        $this->trendCharts = [];
+        $forecasts = [];
+        $trendCharts = [];
+        $marked = $movies;
         try {
-            $configs = OpeningForecast::load($configPath);
-            foreach ($japan as $index => $movie) {
+            $configs = OpeningForecast::load($configPath, $market);
+            foreach ($movies as $index => $movie) {
                 $id = (string) ($movie['id'] ?? '');
                 if ($id === '' || ! isset($configs[$id])) {
                     continue;
                 }
-                $forecast = OpeningForecast::compute($configs[$id], $japan);
+                $forecast = OpeningForecast::compute($configs[$id], $movies, null, $market);
                 if ($forecast === null) {
                     continue;
                 }
-                $this->forecasts[$id] = $forecast;
-                $this->attachTrendChart($id, $configs[$id], $forecast, $japan, $movie);
-                $japan[$index]['forecastBadge'] = [
+                $forecasts[$id] = $forecast;
+                $chart = $this->trendChart($id, $configs[$id], $forecast, $movies, $movie);
+                if ($chart !== null) {
+                    $trendCharts[$id] = $chart;
+                }
+                $marked[$index]['forecastBadge'] = [
                     'label' => '予想あり',
                     'href' => '/movies/'.$this->movieSlug($id).'/#forecast',
                 ];
             }
         } catch (\Throwable $exception) {
-            $this->forecasts = [];
-            $this->trendCharts = [];
-            Log::warning('Box office forecast was skipped', ['error' => $exception->getMessage()]);
+            Log::warning('Box office forecast was skipped', ['market' => $market->value, 'error' => $exception->getMessage()]);
             $this->warn('興行収入の予想（試算）を作れなかったため、予想欄なしで書き出します: '.$exception->getMessage());
+
+            return;
         }
+
+        $movies = $marked;
+        $this->forecasts = array_merge($this->forecasts, $forecasts);
+        $this->trendCharts = array_merge($this->trendCharts, $trendCharts);
     }
 
     /**
-     * 推移グラフを作る。自動の値は記録済みの履歴（Wikipedia の掲載値、pageHistory.sparkline）から読む。
-     * 失敗してもグラフを省くだけで、予想欄とビルドは続ける。
+     * 推移グラフを作る。自動の値は記録済みの履歴（日本は Wikipedia、世界は TMDB の掲載値。pageHistory.sparkline）から読む。
+     * 失敗したら null。グラフを省くだけで、予想欄とビルドは続ける。
      *
      * @param  array<string, mixed>  $config
      * @param  array<string, mixed>  $forecast
-     * @param  list<array<string, mixed>>  $japan
+     * @param  list<array<string, mixed>>  $movies
      * @param  array<string, mixed>  $movie
+     * @return array{figure: string, details: string}|null
      */
-    private function attachTrendChart(string $id, array $config, array $forecast, array $japan, array $movie): void
+    private function trendChart(string $id, array $config, array $forecast, array $movies, array $movie): ?array
     {
         if (! is_array($config['trend'] ?? null)) {
-            return;
+            return null;
         }
         try {
             $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
             $auto = is_array($history['sparkline'] ?? null) ? array_values($history['sparkline']) : [];
-            $model = TrendForecastChart::build($config['trend'], $forecast, $japan, $auto);
-            $this->trendCharts[$id] = [
+            $model = TrendForecastChart::build($config['trend'], $forecast, $movies, $auto);
+
+            return [
                 'figure' => TrendForecastChart::html($model),
                 'details' => TrendForecastChart::detailsItems($model),
             ];
@@ -3438,12 +3451,9 @@ HTML;
             if ($this->output !== null) {
                 $this->warn("興行収入の推移グラフ（{$id}）を作れなかったため、グラフなしで書き出します: ".$exception->getMessage());
             }
-        }
-    }
 
-    private function forecastOku(int $yen): string
-    {
-        return number_format($yen / 100000000, 1).'億円';
+            return null;
+        }
     }
 
     /**
@@ -3472,9 +3482,9 @@ HTML;
      *
      * @param  array<string, mixed>  $movie
      */
-    private function movieHasForecast(array $movie, bool $isJapan): bool
+    private function movieHasForecast(array $movie): bool
     {
-        return $isJapan && is_array($this->forecasts[(string) ($movie['id'] ?? '')] ?? null);
+        return is_array($this->forecasts[(string) ($movie['id'] ?? '')] ?? null);
     }
 
     /**
@@ -3508,10 +3518,10 @@ HTML;
      *
      * @param  array<string, mixed>  $movie
      */
-    private function movieForecastHtml(array $movie, bool $isJapan): string
+    private function movieForecastHtml(array $movie): string
     {
         $id = (string) ($movie['id'] ?? '');
-        $forecast = $isJapan ? ($this->forecasts[$id] ?? null) : null;
+        $forecast = $this->forecasts[$id] ?? null;
         if (! is_array($forecast)) {
             return '';
         }
@@ -3543,12 +3553,13 @@ HTML;
     {
         $low = $forecast['scenarios']['low'];
         $high = $forecast['scenarios']['high'];
-        $amount = '約'.TrendForecastChart::roundedRange((int) $low['amountYen'], (int) $high['amountYen']).'億円';
+        $market = $forecast['market'];
+        $amount = '約'.TrendForecastChart::roundedRange((int) $low['amount'], (int) $high['amount']).$market->unit();
         $best = (int) $high['rank'];
         $worst = (int) $low['rank'];
         $rank = $best === $worst ? $best.'位' : $best.'〜'.$worst.'位';
 
-        return $amount.'の見込み。日本歴代'.$rank.'くらい';
+        return $amount.'の見込み。'.$market->label().'歴代'.$rank.'くらい';
     }
 
     /**
@@ -3558,8 +3569,10 @@ HTML;
      */
     private function forecastDetailsItems(array $forecast): string
     {
+        $market = $forecast['market'];
+        $money = fn (mixed $value): string => $this->h(TrendForecastChart::oku((int) $value, $market));
         $latest = $forecast['latest'];
-        $baseLabel = (string) ($latest['amountLabel'] ?? $this->forecastOku((int) $latest['amountYen']));
+        $baseLabel = (string) ($latest['amountLabel'] ?? TrendForecastChart::oku((int) $latest['amount'], $market));
         $announced = $this->formatRankingDate((string) ($latest['announcedOn'] ?? ''));
         $announcedText = trim(($announced ?? '').' '.(string) ($latest['announcedBy'] ?? '').'発表');
         $count = count($forecast['comparables']);
@@ -3569,7 +3582,7 @@ HTML;
         $scenarios = [];
         foreach (['low' => '低め', 'mid' => '中央', 'high' => '高め'] as $key => $label) {
             $scenario = $forecast['scenarios'][$key];
-            $scenarios[] = $label.' 約'.$this->h($this->forecastOku((int) $scenario['amountYen']))
+            $scenarios[] = $label.' 約'.$money($scenario['amount'])
                 .'（'.$this->h(number_format((float) $scenario['multiplier'], 2)).'倍・'.$this->h((string) $scenario['rank']).'位）';
         }
 
@@ -3583,7 +3596,7 @@ HTML;
         foreach ($forecast['comparables'] as $row) {
             $comparables .= '<li>'.$this->h((string) $row['title'])
                 .(isset($row['year']) ? '（'.$this->h((string) $row['year']).'）' : '').': '
-                .'3日間'.$this->h($this->forecastOku((int) $row['openingYen'])).' → 最終'.$this->h($this->forecastOku((int) $row['finalYen']))
+                .$market->openingShortLabel().$money($row['openingAmount']).' → 最終'.$money($row['finalAmount'])
                 .'（'.$this->h(number_format((float) $row['multiplier'], 2)).'倍。'
                 .$this->forecastSourceLinks(array_merge((array) ($row['openingSources'] ?? []), (array) ($row['finalSources'] ?? []))).'）</li>';
         }
@@ -3599,14 +3612,14 @@ HTML;
             $excluded .= '<li>'.$this->h($category).': '.implode('、', $titles).'</li>';
         }
 
-        return '<li>計算: '.$this->h((string) ($latest['periodLabel'] ?? '公開3日間')).'の興収'.$this->h($baseLabel)
+        return '<li>計算: '.$this->h((string) ($latest['periodLabel'] ?? $market->openingLabel())).'の興収'.$this->h($baseLabel)
             .'（'.$this->h($announcedText).'。'.$this->forecastSourceLinks((array) ($latest['sources'] ?? [])).'）に、'
-            .'似た過去作'.$count.'本'.$basis.'の「最終興収÷公開3日間」の倍率を掛けました。</li>'
+            .'似た過去作'.$count.'本'.$basis.'の「最終興収÷'.$market->openingLabel().'」の倍率を掛けました。</li>'
             .'<li>結果: '.implode('、', $scenarios).'。低め・中央・高めは'.$count.'本の倍率の'
             .$this->h($this->forecastQuantileLabel($q['low'])).'・'.$this->h($this->forecastQuantileLabel($q['mid'])).'・'.$this->h($this->forecastQuantileLabel($q['high'])).'。'
             .($forecast['quantileNote'] !== '' ? $this->h($forecast['quantileNote']) : '').'</li>'
             .($groups !== [] ? '<li>倍率の幅: '.implode('、', $groups).'</li>' : '')
-            .'<li>順位: このサイトの日本ランキングの現在の金額と比べた順位です（この作品自身は除く）。ランキング本体の順位と金額は公表値のままです。</li>'
+            .'<li>順位: このサイトの'.$market->label().'ランキングの現在の金額と比べた順位です（この作品自身は除く）。ランキング本体の順位と金額は公表値のままです。</li>'
             .'<li>比べた作品（'.$count.'本）<ul>'.$comparables.'</ul></li>'
             .($excluded !== '' ? '<li>外した作品<ul>'.$excluded.'</ul></li>' : '');
     }
@@ -3623,7 +3636,7 @@ HTML;
     }
 
     /**
-     * /japan/ の行と /now/ の作品欄（JS 無効時の静的 HTML）に付ける短い印。予想がある作品だけ。
+     * ランキングの行と /now/ の作品欄（JS 無効時の静的 HTML）に付ける短い印。予想がある作品だけ。
      *
      * @param  array<string, mixed>  $movie
      */

@@ -1,4 +1,6 @@
-# VIVANT の「興行収入の推移と最終の目安」グラフ（実験）
+# 「興行収入の推移と最終の目安」グラフ（実験）
+
+VIVANT（日本興収）で始めた。世界興収での違いは「世界興収の予想」の節に書く。
 
 作品ページ `/movies/jp-tmdb-1653140/` の予想欄（PR #32）に、累計興行収入のグラフ（SVG）を出す。
 ビルド時にサーバー側で SVG を書き出し、JS や外部ライブラリは使わない。
@@ -97,6 +99,24 @@ Persist box office history → Export static site」の順で動くので、書�
 - 日付は古い順、累計は前の行以上。守られていないとグラフは出ない（ビルドは続く）。
 - 確かめ方: `php artisan test --filter=TrendForecastChartTest`（`test_repository_trend_config_is_valid` が実ファイルを検査する）。
 - 予想の基準（`latest`、公開3日間）は変えない。最終の目安は PR #32 の計算のまま。
+
+## 世界興収の予想（2026年12月25日に追加）
+
+世界ランキングの作品にも同じ欄を出せる。最初の対象は『アベンジャーズ／ドゥームズデイ』（`/movies/tmdb-1003596/`）。
+計算と描画は日本と共通で、違う所（単位・文言・設定ファイル・基準の期間）は `app/Services/BoxOffice/ForecastMarket.php` にまとめている。
+
+| | 日本 | 世界 |
+| --- | --- | --- |
+| 材料 | `data/forecasts/japan.json` | `data/forecasts/global.json` |
+| 金額のキー | `amountYen`・`openingYen`・`finalYen` | `amountUsd`・`openingUsd`・`finalUsd` |
+| 基準（`latest`） | 公開3日間（`periodDays: 3`） | 最初の公開日から最初の日曜まで（`period: "openingWeekend"`） |
+| 自動の値 | Wikipedia の掲載値 | TMDB の掲載値（世界ランキングと同じ） |
+| 作品ID | `jp-tmdb-…` | `tmdb-…` |
+
+- 世界の基準が3日間でないのは、国によって公開日が違い、報道や一覧も「最初の日曜まで」でそろえているため。
+- 比べる作品は「最初の週末までに世界で4億ドル以上の実写シリーズ大作」をすべて入れる。都合のよい作品だけを選ばない。
+  この条件はテスト（`OpeningForecastTest`）でも確かめる。
+- 再上映で累計が増えた作品（『エンドゲーム』）は、最初の公開の分だけを使う。順位の横線はランキングの現在の金額（再上映込み）。
 
 ## ほかの自動化の案（今回は作っていない）
 

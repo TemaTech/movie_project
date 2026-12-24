@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\BoxOffice;
 
+use App\Services\BoxOffice\ForecastMarket;
 use App\Services\BoxOffice\OpeningForecast;
 use Carbon\CarbonImmutable;
 use Tests\TestCase;
@@ -27,9 +28,9 @@ class OpeningForecastTest extends TestCase
         $this->assertEqualsWithDelta(4.0, $forecast['scenarios']['low']['multiplier'], 1e-9);
         $this->assertEqualsWithDelta(6.0, $forecast['scenarios']['mid']['multiplier'], 1e-9);
         $this->assertEqualsWithDelta(8.0, $forecast['scenarios']['high']['multiplier'], 1e-9);
-        $this->assertSame(4_000_000_000, $forecast['scenarios']['low']['amountYen']);
-        $this->assertSame(6_000_000_000, $forecast['scenarios']['mid']['amountYen']);
-        $this->assertSame(8_000_000_000, $forecast['scenarios']['high']['amountYen']);
+        $this->assertSame(4_000_000_000, $forecast['scenarios']['low']['amount']);
+        $this->assertSame(6_000_000_000, $forecast['scenarios']['mid']['amount']);
+        $this->assertSame(8_000_000_000, $forecast['scenarios']['high']['amount']);
         $this->assertCount(5, $forecast['comparables']);
     }
 
@@ -83,7 +84,7 @@ class OpeningForecastTest extends TestCase
     {
         $config = $this->config();
         $config['comparables'] = array_slice($config['comparables'], 0, 2);
-        $config['comparables'][] = ['title' => '最終値なし', 'openingYen' => 1_000_000_000];
+        $config['comparables'][] = ['title' => '最終値なし', 'openingAmount' => 1_000_000_000];
 
         $this->assertNull(OpeningForecast::compute($config, $this->ranking(), $this->today()));
     }
@@ -172,6 +173,38 @@ class OpeningForecastTest extends TestCase
         }
     }
 
+    public function test_repository_global_config_covers_every_comparable_with_sources(): void
+    {
+        $doomsday = OpeningForecast::load(null, ForecastMarket::Global)['tmdb-1003596'];
+        $this->assertSame('openingWeekend', $doomsday['latest']['period']);
+        $this->assertCount(14, $doomsday['comparables']);
+        foreach ($doomsday['comparables'] as $row) {
+            // 選び方（最初の週末までに4億ドル以上）を守る
+            $this->assertGreaterThanOrEqual(400_000_000, $row['openingAmount'], $row['title']);
+            $this->assertGreaterThan($row['openingAmount'], $row['finalAmount'], $row['title']);
+            foreach (array_merge($row['openingSources'], $row['finalSources']) as $source) {
+                $this->assertStringStartsWith('https://', $source['url']);
+            }
+        }
+
+        $forecast = OpeningForecast::compute($doomsday, [], $this->today(), ForecastMarket::Global);
+        $this->assertNotNull($forecast);
+        $this->assertSame(ForecastMarket::Global, $forecast['market']);
+    }
+
+    public function test_opening_period_and_currency_must_match_the_market(): void
+    {
+        // 日本の設定（公開3日間・円）を世界の予想として読んでも、逆でも出さない
+        foreach ([ForecastMarket::Japan, ForecastMarket::Global] as $market) {
+            $other = $market === ForecastMarket::Japan ? ForecastMarket::Global : ForecastMarket::Japan;
+            $configs = OpeningForecast::load($market->configPath(), $other);
+            $this->assertNotEmpty($configs);
+            foreach ($configs as $config) {
+                $this->assertNull(OpeningForecast::compute($config, [], $this->today(), $other));
+            }
+        }
+    }
+
     private function today(): CarbonImmutable
     {
         return CarbonImmutable::parse('2026-12-13 12:00', 'Asia/Tokyo');
@@ -186,8 +219,8 @@ class OpeningForecastTest extends TestCase
         foreach ([10, 2, 6, 4, 8] as $i => $multiplier) {
             $comparables[] = [
                 'title' => '過去作'.$i,
-                'openingYen' => 1_000_000_000,
-                'finalYen' => 1_000_000_000 * $multiplier,
+                'openingAmount' => 1_000_000_000,
+                'finalAmount' => 1_000_000_000 * $multiplier,
                 'openingSources' => [['name' => 'x', 'url' => 'https://example.com/o']],
                 'finalSources' => [['name' => 'x', 'url' => 'https://example.com/f']],
             ];
@@ -197,7 +230,7 @@ class OpeningForecastTest extends TestCase
             'movieId' => 'jp-target',
             'title' => 'テスト作品',
             'showUntil' => '2027-03-31',
-            'latest' => ['periodDays' => 3, 'amountYen' => 1_000_000_000, 'announcedOn' => '2026-12-07'],
+            'latest' => ['periodDays' => 3, 'amount' => 1_000_000_000, 'announcedOn' => '2026-12-07'],
             'comparables' => $comparables,
             'excluded' => [['title' => '除外作', 'reason' => '2日間の値しかない']],
         ];

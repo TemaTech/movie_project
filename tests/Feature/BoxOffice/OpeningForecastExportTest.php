@@ -3,6 +3,7 @@
 namespace Tests\Feature\BoxOffice;
 
 use App\Console\Commands\ExportStaticSite;
+use App\Services\BoxOffice\ForecastMarket;
 use Carbon\CarbonImmutable;
 use ReflectionMethod;
 use ReflectionProperty;
@@ -134,6 +135,48 @@ class OpeningForecastExportTest extends TestCase
         $this->assertStringNotContainsString('/movies/jp-a/#forecast', $static);
         $this->assertStringNotContainsString('/movies/jp-b/#forecast', $static);
         // リンク先の id="forecast" がある
+        $this->assertStringContainsString('id="forecast"', $this->moviePageHtml($command, $japan[2]));
+    }
+
+    public function test_global_forecast_uses_dollars_and_world_ranking(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-25 12:00', 'Asia/Tokyo'));
+        $command = $this->app->make(ExportStaticSite::class);
+        $row = fn (string $id, string $title, int $boxOffice, int $rank) => [
+            'id' => $id, 'slug' => $id, 'title' => $title, 'rank' => $rank, 'boxOffice' => $boxOffice,
+            'revenue' => number_format($boxOffice / 100000000, 2).'億ドル', 'isActive' => $rank === 3, 'posterUrl' => '', 'genres' => [],
+        ];
+        $global = [
+            $row('tmdb-299534', '上位作品', 2_942_661_253, 1),
+            $row('tmdb-969681', '中位作品', 2_533_083_000, 2),
+            $row('tmdb-1003596', 'ドゥームズデイ', 1_171_440_792, 3),
+        ];
+        $global[2]['pageHistory'] = ['sparkline' => [['at' => '2026-12-24T22:03:55+09:00', 'boxOffice' => 1_171_440_792]]];
+        // 日本の予想のあとに付けても、日本の予想は消えない
+        $japan = $this->japan();
+        $this->attach($command, $japan, $this->writeConfig('2027-03-31'));
+        $args = [&$global, ForecastMarket::Global];
+        (new ReflectionMethod(ExportStaticSite::class, 'attachForecasts'))->invokeArgs($command, $args);
+
+        $this->assertSame('/movies/tmdb-1003596/#forecast', $global[2]['forecastBadge']['href']);
+        $this->assertArrayNotHasKey('forecastBadge', $global[0]);
+        $this->assertSame(3, $global[2]['rank']);
+
+        $html = $this->moviePageHtml($command, $global[2], false);
+        $visible = $this->visibleForecast($html);
+        $this->assertStringContainsString('約23〜31億ドルの見込み。世界歴代1〜3位くらい', $visible);
+        $this->assertStringContainsString('>9日間 11.7億</text>', $visible);
+        $this->assertStringContainsString('<li>単位: 億ドル</li>', $visible);
+        $details = $this->forecastDetails($html);
+        $this->assertStringContainsString('このサイトの世界ランキングの現在の金額', $details);
+        $this->assertStringContainsString('最初の週末まで12.24億ドル → 最終27.99億ドル（2.29倍', $details);
+        $this->assertStringContainsString('>TMDB</a>の掲載値', $details);
+        // 円・日本向けの文言が混ざらない
+        $section = $visible.$details;
+        foreach (['億円', '日本歴代', '日本ランキング', '3日間」', 'ja.wikipedia'] as $japanOnly) {
+            $this->assertStringNotContainsString($japanOnly, $section, $japanOnly);
+        }
+        $this->assertStringContainsString('最終予想・推移 | 世界ランキング第3位', $html);
         $this->assertStringContainsString('id="forecast"', $this->moviePageHtml($command, $japan[2]));
     }
 
@@ -273,14 +316,14 @@ class OpeningForecastExportTest extends TestCase
     {
         $method = new ReflectionMethod(ExportStaticSite::class, 'attachForecasts');
         $method->setAccessible(true);
-        $args = [&$japan, $path];
+        $args = [&$japan, ForecastMarket::Japan, $path];
         $method->invokeArgs($command, $args);
     }
 
     /**
      * @param  array<string, mixed>  $movie
      */
-    private function moviePageHtml(ExportStaticSite $command, array $movie): string
+    private function moviePageHtml(ExportStaticSite $command, array $movie, bool $isJapan = true): string
     {
         $property = new ReflectionProperty(ExportStaticSite::class, 'relatedIndexes');
         $property->setAccessible(true);
@@ -288,7 +331,7 @@ class OpeningForecastExportTest extends TestCase
         $method = new ReflectionMethod(ExportStaticSite::class, 'moviePageHtml');
         $method->setAccessible(true);
 
-        return $method->invoke($command, $movie, true, sys_get_temp_dir(), []);
+        return $method->invoke($command, $movie, $isJapan, sys_get_temp_dir(), []);
     }
 
     /**

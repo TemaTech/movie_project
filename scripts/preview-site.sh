@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 公開サイト（静的サイト）を MySQL も Docker も使わずに手元で書き出す。
-#   bash scripts/preview-site.sh           書き出して内部リンクを確かめる（データは前に取ったものを使う）
-#   bash scripts/preview-site.sh --fetch   ランキングも取り直す（取得の処理を変えたとき。4分ほど）
+#   bash scripts/preview-site.sh           書き出して内部リンクを確かめる（数秒。データは前に取ったものを使う）
+#   bash scripts/preview-site.sh --fetch   ランキングも取り直す（取得の処理を変えたとき・データが古いとき。5分ほど）
+# このパソコンで初めて流すときだけ、作品の詳細も全部取るので20分ほどかかる（バックグラウンドで流す）。
 # 見るとき: php -S 127.0.0.1:8123 -t dist
 # データベース・履歴・記録は storage/app/preview/（Git 管理外）に置き、data/history と .env は変えない。
 set -euo pipefail
@@ -71,5 +72,11 @@ fi
 
 php artisan migrate --force --quiet
 php artisan site:export-static --skip-news 2>&1 | tee "$work/export.log" | tail -5
+# 増えた控えを元のフォルダにも足す（上書きはしない）。次の worktree では取得を待たずに済む
+if [ "$main" != "$PWD" ]; then
+  for d in public/posters static-details tmdb-series; do
+    [ -d "storage/app/$d" ] && mkdir -p "$main/storage/app/$d" && { cp -Rn "storage/app/$d/." "$main/storage/app/$d/" || true; }
+  done
+fi
 php artisan site:check-internal-links --output=dist
 echo "書き出し先: dist/（データの日時: $(date -r "$work/db.sqlite" '+%Y-%m-%d %H:%M')）"

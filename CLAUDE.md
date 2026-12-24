@@ -15,7 +15,8 @@
 
 - テスト: `php vendor/bin/phpunit`（6秒ほど。`.env` も MySQL も要らない。`vendor` が無ければ先に `composer install`）。
   `app/` などを変えていれば、作業を終えるときに自動でも流れる（`.claude/hooks/stop-check.sh`）。
-- サイトの書き出し: `bash scripts/preview-site.sh`（MySQL も Docker も要らない）。`php -S 127.0.0.1:8123 -t dist` で見る。
+- サイトの書き出し: `bash scripts/preview-site.sh`（MySQL も Docker も要らない。数秒。そのパソコンで初めてのときだけ20分ほど）。
+  見るときは `php -S 127.0.0.1:8123 -t dist`（`.claude/launch.json` の `site` と同じ）。
 
 ## PR の出し方
 

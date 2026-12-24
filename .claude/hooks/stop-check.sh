@@ -4,8 +4,6 @@
 set -uo pipefail
 input="$(cat)"
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
-[ -f vendor/bin/phpunit ] || exit 0
-
 paths=(app bootstrap config data/brands data/forecasts data/series database public resources routes tests composer.json composer.lock phpunit.xml)
 base="$(git merge-base HEAD origin/features/movie_master 2>/dev/null)" || exit 0
 state="$(
@@ -18,6 +16,11 @@ state="$(
 stamp="$(git rev-parse --absolute-git-dir)/stop-check-passed"
 key="$(printf '%s %s' "$base" "$state" | git hash-object --stdin)"
 [ "$(cat "$stamp" 2>/dev/null)" = "$key" ] && exit 0
+
+if [ ! -f vendor/bin/phpunit ] && ! composer install --no-interaction --prefer-dist --no-progress --quiet >&2; then
+  echo 'テストを流せません（composer install が失敗）。vendor を入れてからやり直してください。' >&2
+  exit 1
+fi
 
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT

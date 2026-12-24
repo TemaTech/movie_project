@@ -18,9 +18,12 @@ fi
 [ -n "${TMDB_API_KEY:-}" ] || { echo 'TMDB_API_KEY がありません（環境変数か、元のフォルダの .env）' >&2; exit 1; }
 export TMDB_API_KEY
 # モデルは接続名 mysql を固定で使うので、接続名はそのままで中身だけ SQLite に向ける
-export DB_CONNECTION=mysql DB_URL="sqlite:///$work/db.sqlite"
+use_db() { export DB_CONNECTION=mysql DB_URL="sqlite:///$1/db.sqlite" DB_DATABASE="$1/db.sqlite" BOX_OFFICE_HISTORY_PATH="$1/history"; }
+use_db "$work"
+# 設定のキャッシュがあると上の値が無視されて本物の MySQL につながるので、無いパスを指して使わせない
+export APP_CONFIG_CACHE="$work/no-config-cache.php"
 export APP_ENV=local APP_DEBUG=true APP_URL=https://mubiran.com APP_TIMEZONE=Asia/Tokyo CACHE_STORE=array LOG_CHANNEL=single
-export APP_KEY="base64:$(head -c 32 /dev/zero | base64)" BOX_OFFICE_HISTORY_PATH="$work/history"
+export APP_KEY="base64:$(head -c 32 /dev/zero | base64)"
 
 [ -d vendor ] || composer install --no-interaction --prefer-dist --no-progress --quiet
 npm run build >"$work/build.log" 2>&1 || {
@@ -37,18 +40,33 @@ if [ "$main" != "$PWD" ]; then
 fi
 
 if [ "${1:-}" != --fetch ] && [ ! -s "$work/db.sqlite" ] && [ -s "$shared/db.sqlite" ]; then
-  copy "$shared/." "$work/"
+  mkdir -p "$work/history"
+  copy "$shared/history/." "$work/history/" && copy "$shared/db.sqlite" "$work/db.sqlite"
 fi
 if [ "${1:-}" = --fetch ] || [ ! -s "$work/db.sqlite" ]; then
-  rm -rf "$work/db.sqlite" "$work/history"
-  mkdir -p "$work/history"
+  # 別のフォルダで最後まで取れてから入れ替える（途中で止まっても、前のデータを壊さず、欠けたデータも残さない）
+  new="$work/new"
+  rm -rf "$new"
+  mkdir -p "$new/history"
   git fetch -q --no-tags origin box-office-history
-  git archive FETCH_HEAD data/history | tar -x -C "$work/history" --strip-components=2
-  touch "$work/db.sqlite"
+  git archive FETCH_HEAD data/history | tar -x -C "$new/history" --strip-components=2
+  touch "$new/db.sqlite"
+  use_db "$new"
   php artisan migrate --force --quiet
-  php artisan movies:fetch-japanese-boxoffice >"$work/fetch-japan.log" 2>&1 || { tail -20 "$work/fetch-japan.log" >&2; rm -f "$work/db.sqlite"; exit 1; }
-  php artisan movies:fetch-global-boxoffice >"$work/fetch-global.log" 2>&1 || { tail -20 "$work/fetch-global.log" >&2; rm -f "$work/db.sqlite"; exit 1; }
-  if [ ! -s "$shared/db.sqlite" ]; then mkdir -p "$shared" && copy "$work/." "$shared/"; fi
+  for region in japanese global; do
+    php artisan "movies:fetch-$region-boxoffice" >"$work/fetch-$region.log" 2>&1 || { tail -20 "$work/fetch-$region.log" >&2; exit 1; }
+    # 取得のコマンドは、取得元のエラーでも成功で終わることがあるので、件数でも確かめる
+    count="$(php -r 'echo (new PDO("sqlite:".$argv[1]))->query("select count(*) from ".$argv[2])->fetchColumn();' "$new/db.sqlite" "${region}_movies")"
+    [ "$count" -gt 0 ] || { echo "${region}_movies が0件です" >&2; tail -20 "$work/fetch-$region.log" >&2; exit 1; }
+  done
+  use_db "$work"
+  rm -rf "$work/history"
+  mv "$new/history" "$work/history"
+  mv -f "$new/db.sqlite" "$work/db.sqlite"
+  if [ ! -s "$shared/db.sqlite" ]; then
+    mkdir -p "$shared/history"
+    copy "$work/history/." "$shared/history/" && copy "$work/db.sqlite" "$shared/db.sqlite"
+  fi
 fi
 
 php artisan migrate --force --quiet

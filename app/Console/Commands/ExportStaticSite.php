@@ -24,6 +24,7 @@ use App\Services\Series\PopularSeriesLinks;
 use App\Services\Series\RelatedMovies;
 use App\Services\Series\SeriesCatalog;
 use App\Services\Site\InternalLinkChecker;
+use App\Services\Site\ShareImage;
 use App\Services\Site\UrlPath;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -102,6 +103,8 @@ class ExportStaticSite extends Command
 
     /** 予想は無いが「興収の推移」欄がある作品ページの title に足す言葉。 */
     private const TRAJECTORY_SEO_LABEL = '推移';
+
+    private ?ShareImage $shareImage = null;
 
     /** 興収が増えてから何日以内なら「今のペース」と言うか。 */
     private const CLIMBING_WITHIN_DAYS = 7;
@@ -3490,6 +3493,10 @@ HTML;
         ]));
 
         $ogImage = $this->absoluteUrl($movie['posterUrl']);
+        $shareImage = $this->shareImageUrl($movie, $isJapan, $output, $slug);
+        // 大きさを書いておくと、初めて共有されたときから大きなカードで出る
+        $shareImageMeta = $shareImage === null ? '' : '<meta property="og:image:width" content="'.ShareImage::WIDTH.'">'
+            ."\n    ".'<meta property="og:image:height" content="'.ShareImage::HEIGHT.'">'."\n    ";
         $styles = $this->viteStyles();
 
         $subtitle = ($originalTitle && $originalTitle !== $title)
@@ -3540,7 +3547,7 @@ HTML;
         $eKeywords = $this->h($keywords);
         $ePageUrl = $this->h($pageUrl);
         $ePageTitle = $this->h($pageTitle);
-        $eOgImage = $this->h($ogImage);
+        $eOgImage = $this->h($shareImage ?? $ogImage);
         $eTitle = $this->h($title);
         $eRankLabel = $this->h($rankLabel);
         $eRankValue = $this->h($rankValue);
@@ -3622,7 +3629,7 @@ HTML;
     <meta property="og:type" content="video.movie">
     <meta property="og:url" content="{$ePageUrl}">
     <meta property="og:image" content="{$eOgImage}">
-    <meta property="og:locale" content="ja_JP">
+    {$shareImageMeta}    <meta property="og:locale" content="ja_JP">
     <meta property="og:site_name" content="MUBIRAN - 映画興行収入ランキング">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{$ePageTitle}">
@@ -3674,6 +3681,43 @@ HTML;
   </body>
 </html>
 HTML;
+    }
+
+    /**
+     * SNS で共有したときの横長画像を書き出して、その URL を返す。作れないときは null（ポスターのまま出す）。
+     * 中身が変わったら SNS 側に取り直してもらえるよう、URL に内容の印を付ける。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function shareImageUrl(array $movie, bool $isJapan, string $output, string $slug): ?string
+    {
+        $path = (string) parse_url((string) ($movie['posterUrl'] ?? ''), PHP_URL_PATH);
+        if (! str_starts_with($path, '/storage/')) {
+            return null;
+        }
+
+        $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
+        $asOf = ! empty($movie['isActive']) && is_string($history['grossIncreasedAt'] ?? null)
+            ? $this->formatRankingDate($history['grossIncreasedAt'])
+            : null;
+        $file = $output.'/share/'.$slug.'.jpg';
+        try {
+            $written = ($this->shareImage ??= new ShareImage)->write(
+                $output.$path,
+                (string) $movie['title'],
+                is_numeric($movie['rank'] ?? null) ? ($isJapan ? '日本' : '世界').'ランキング '.$this->formatRankValue($movie['rank']) : '',
+                (string) ($movie['revenue'] ?? ''),
+                $asOf ? $asOf.'時点' : '',
+                $file,
+            );
+        } catch (\Throwable $exception) {
+            Log::warning('Share image was skipped', ['id' => $slug, 'error' => $exception->getMessage()]);
+            $written = false;
+        }
+
+        return $written
+            ? rtrim(config('app.url'), '/').$this->encodeUrlPath('/share/'.$slug.'.jpg').'?v='.substr((string) md5_file($file), 0, 8)
+            : null;
     }
 
     /**

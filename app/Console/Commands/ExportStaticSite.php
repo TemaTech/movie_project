@@ -3565,7 +3565,9 @@ HTML;
             $nowPath = $isJapan ? '/now/' : '/now/global/';
             $backParts[] = '<a href="'.$this->h($nowPath).'">公開中の動向</a>';
         }
-        $backParts[] = '<a href="'.$eHomeUrl.'">'.$eRankLabel.'</a>';
+        // ランキングに載っている作品は、一覧のその行まで戻る（static-site.js の revealLinkedMovie が「#」を読む）
+        $rowHash = ($movie['inRanking'] ?? true) && is_numeric($movie['rank'] ?? null) ? '#'.rawurlencode($slug) : '';
+        $backParts[] = '<a href="'.$eHomeUrl.$this->h($rowHash).'">'.$eRankLabel.'</a>';
         $seriesLink = $this->seriesMovieLinks[(string) ($movie['id'] ?? '')] ?? null;
         $brandLink = $this->brandMovieLinks[(string) ($movie['id'] ?? '')] ?? null;
         $seriesHtml = '';

@@ -196,3 +196,10 @@ body.content-page { padding-bottom: 40px; }
 /* 公開中作品の最終興行収入の予想（試算）。ExportStaticSite::movieForecastHtml / forecastBadgeHtml */
 .news-trigger-btn.forecast-chip { text-decoration: none; white-space: nowrap; }
 .ranking-static-forecast { font-size: .8rem; color: var(--accent-blue); white-space: nowrap; }
+
+/* 作品ページから戻ってきた行を、しばらく金色の枠で示す */
+.is-linked { animation: linked-row 3s ease-out; }
+@keyframes linked-row {
+    0%, 60% { box-shadow: 0 0 0 2px var(--accent-gold); }
+    100% { box-shadow: 0 0 0 2px transparent; }
+}

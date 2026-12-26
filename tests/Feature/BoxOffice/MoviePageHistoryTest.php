@@ -4,8 +4,10 @@ namespace Tests\Feature\BoxOffice;
 
 use App\Console\Commands\ExportStaticSite;
 use App\Services\BoxOffice\Insights;
+use App\Services\Series\RelatedMovies;
 use DateTimeImmutable;
 use ReflectionMethod;
+use ReflectionProperty;
 use Tests\TestCase;
 
 class MoviePageHistoryTest extends TestCase
@@ -29,9 +31,7 @@ class MoviePageHistoryTest extends TestCase
             ['at' => '2026-08-10T03:00:00+09:00', 'boxOffice' => 6_000_000_000],
         ], true, '2026-08-01');
 
-        $this->assertStringContainsString('movie-chart-scroll', $svg);
-        $this->assertStringContainsString('class="movie-chart-y"', $svg);
-        $this->assertStringContainsString('横に動かすと続きが見られます。', $svg);
+        $this->assertStringContainsString('movie-chart-frame is-wide', $svg);
         $this->assertStringContainsString('>8/1<', $svg);
         $this->assertStringContainsString('>8/10<', $svg);
         $this->assertStringContainsString('2026/8/10（公開9日）', $svg);
@@ -139,7 +139,7 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString('2026/9/27（公開2713日）', $svg);
         $this->assertStringContainsString('2026/9/29（公開2715日）', $svg);
         $this->assertStringContainsString('2026/10/4（公開2720日）', $svg);
-        preg_match_all('/class="movie-chart-hit is-self"/', $svg, $hits);
+        preg_match_all('/class="movie-chart-hit is-self[ "]/', $svg, $hits);
         $this->assertCount(4, $hits[0]);
         $this->assertStringContainsString('28.92億ドル', $svg);
         $this->assertStringNotContainsString('28.91億ドル', $svg);
@@ -148,7 +148,7 @@ class MoviePageHistoryTest extends TestCase
             ['at' => '2026-08-01T03:00:00+09:00', 'boxOffice' => 400_000_000],
             ['at' => '2026-08-20T03:00:00+09:00', 'boxOffice' => 800_000_000],
         ], '2026-08-01', 'day', false);
-        $series = new \ReflectionProperty($command, 'activeSeries');
+        $series = new ReflectionProperty($command, 'activeSeries');
         $series->setAccessible(true);
         $series->setValue($command, [
             'japan' => [],
@@ -195,7 +195,7 @@ class MoviePageHistoryTest extends TestCase
             ['at' => '2026-08-10T03:00:00+09:00', 'boxOffice' => 600_000_000],
         ], '2026-07-20', 'day', false);
 
-        $series = new \ReflectionProperty($command, 'activeSeries');
+        $series = new ReflectionProperty($command, 'activeSeries');
         $series->setAccessible(true);
         $series->setValue($command, [
             'japan' => [],
@@ -539,6 +539,107 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString('南極物語', $second);
         $this->assertStringContainsString('第41位', $second);
         $this->assertStringContainsString('発表ベースの記録です', $second);
+    }
+
+    public function test_trajectory_section_draws_a_narrow_chart_for_phones_and_folds_the_table(): void
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+        $html = $this->invoke($command, 'movieHistoryHtml', [
+            'title' => 'テスト作品',
+            'pageHistory' => [
+                'sparkline' => [
+                    ['at' => '2026-08-01T03:00:00+09:00', 'boxOffice' => 4_000_000_000],
+                    ['at' => '2026-08-10T03:00:00+09:00', 'boxOffice' => 5_000_000_000],
+                    ['at' => '2026-08-20T03:00:00+09:00', 'boxOffice' => 5_500_000_000],
+                ],
+                'milestones' => [['threshold' => 5_000_000_000, 'daysToReach' => 9]],
+                'releaseDate' => '2026-08-01',
+                'releaseDatePrecision' => 'day',
+            ],
+        ], true);
+
+        $this->assertStringContainsString('movie-chart-frame is-wide', $html);
+        $this->assertStringContainsString('movie-chart-frame is-narrow', $html);
+        $this->assertStringContainsString('viewBox="0 0 320 230"', $html);
+        // 片方を display:none にしてもグラデーションが消えないよう、id は別にする
+        preg_match_all('/<linearGradient id="([^"]+)"/', $html, $ids);
+        $this->assertSame(['chartFill-solo', 'chartFill-solo-narrow'], $ids[1]);
+        $this->assertStringContainsString('<details class="movie-records"><summary>発表ごとの記録（3回分）</summary>', $html);
+        $this->assertStringContainsString('<strong>50億円</strong>公開9日目に突破', $html);
+        $this->assertStringContainsString('class="movie-chart-bar" style="width:100.0%"', $html);
+        $this->assertStringContainsString('class="movie-chart-bar" style="width:50.0%"', $html);
+    }
+
+    public function test_race_section_places_the_film_between_its_neighbours(): void
+    {
+        $this->travelTo('2026-08-20T12:00:00+09:00');
+        $html = $this->raceHtml(['delta' => 1_000_000_000, 'daysSincePrev' => 1, 'dailyPaceLabel' => '1日10.0億円'], '2026-08-20T03:00:00+09:00');
+
+        $this->assertStringContainsString('<h2>次に抜く作品</h2>', $html);
+        $this->assertStringContainsString('前回の発表から1作品を抜きました。', $html);
+        $this->assertStringContainsString('この伸びが続けば、次の発表で追い抜きそうです。', $html);
+        $this->assertSame(1, substr_count($html, 'aria-current="true"'));
+        $this->assertMatchesRegularExpression('/is-self.*?>2<small>位/s', $html);
+        $this->assertStringContainsString('あと5.0億円', $html);
+        $this->assertStringContainsString('>抜いた<', $html);
+        $this->assertStringContainsString('15.0億円下', $html);
+        $this->assertStringNotContainsString('href="/movies/jp-self/"', $html);
+    }
+
+    public function test_race_pace_counts_from_the_day_the_gross_last_increased(): void
+    {
+        $this->travelTo('2026-08-20T12:00:00+09:00');
+
+        // 残り5億円・1日1億円なら5日。増えた日から2日たっているので、あと3日
+        $momentum = ['delta' => 100_000_000, 'daysSincePrev' => 1, 'dailyPaceLabel' => '1日1.0億円'];
+        $this->assertStringContainsString('1日1.0億円の今のペースなら、あと3日ほどで追い抜きそうです。', $this->raceHtml($momentum, '2026-08-18T03:00:00+09:00'));
+
+        // 最後に増えてから1週間を過ぎたら、古い伸びを「今のペース」と言わない
+        $stale = $this->raceHtml($momentum, '2026-08-10T03:00:00+09:00');
+        $this->assertStringNotContainsString('ペース', $stale);
+        $this->assertStringNotContainsString('抜きました', $stale);
+
+        // 14日より先のことは書かない
+        $slow = ['delta' => 10_000_000, 'daysSincePrev' => 1, 'dailyPaceLabel' => '1日0.1億円'];
+        $this->assertStringNotContainsString('ペース', $this->raceHtml($slow, '2026-08-20T03:00:00+09:00'));
+    }
+
+    public function test_hero_hides_growth_smaller_than_the_displayed_digits(): void
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+
+        $this->assertSame('', $this->invoke($command, 'heroGrowthRow', ['isActive' => true, 'momentum' => ['deltaLabel' => '+0.00億ドル', 'daysSincePrev' => 15]]));
+        $this->assertSame('', $this->invoke($command, 'heroGrowthRow', ['isActive' => false, 'momentum' => ['deltaLabel' => '+0.1億円', 'daysSincePrev' => 87]]));
+        $this->assertStringContainsString(
+            '+0.71億ドル<small>前回の発表から1日で</small><small>1週間で3位上昇</small>',
+            $this->invoke($command, 'heroGrowthRow', ['isActive' => true, 'momentum' => ['deltaLabel' => '+0.71億ドル', 'daysSincePrev' => 1, 'rankDeltaLabel' => '3位上昇']]),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $momentum
+     */
+    private function raceHtml(array $momentum, string $increasedAt): string
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+        $rows = [];
+        foreach (['jp-top' => 10_500_000_000, 'jp-self' => 10_000_000_000, 'jp-passed' => 9_500_000_000, 'jp-below' => 8_500_000_000] as $id => $boxOffice) {
+            $rows[] = ['id' => $id, 'title' => $id, 'boxOffice' => $boxOffice, 'rank' => count($rows) + 1];
+        }
+        $property = new ReflectionProperty(ExportStaticSite::class, 'relatedIndexes');
+        $property->setValue($command, RelatedMovies::buildIndexes([], [], [], $rows, []));
+
+        return $this->invoke($command, 'movieHistoryHtml', [
+            'id' => 'jp-self',
+            'title' => 'テスト作品',
+            'boxOffice' => 10_000_000_000,
+            'isActive' => true,
+            'momentum' => $momentum,
+            'pageHistory' => [
+                'grossIncreasedAt' => $increasedAt,
+                'nextToOvertake' => ['key' => 'jp-top', 'title' => 'トップ', 'rank' => 1, 'remaining' => 500_000_000, 'remainingLabel' => '5.0億円'],
+            ],
+        ], true);
     }
 
     public function test_footer_includes_tmdb_disclaimer_and_wikipedia_license(): void

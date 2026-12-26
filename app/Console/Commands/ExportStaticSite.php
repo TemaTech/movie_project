@@ -14,6 +14,7 @@ use App\Services\BoxOffice\MovieIdentity;
 use App\Services\BoxOffice\ForecastMarket;
 use App\Services\BoxOffice\OpeningForecast;
 use App\Services\BoxOffice\TrendForecastChart;
+use App\Services\BoxOffice\RankingRace;
 use App\Services\BoxOffice\RegionalReleaseDate;
 use App\Services\BoxOffice\TheatricalRun;
 use App\Services\News\BoxOfficeNewsMatcher;
@@ -102,6 +103,12 @@ class ExportStaticSite extends Command
     /** 予想は無いが「興収の推移」欄がある作品ページの title に足す言葉。 */
     private const TRAJECTORY_SEO_LABEL = '推移';
 
+    /** 興収が増えてから何日以内なら「今のペース」と言うか。 */
+    private const CLIMBING_WITHIN_DAYS = 7;
+
+    /** 追い抜きまでの日数を書く上限。先の話ほど外れるので、遠いときは書かない。 */
+    private const OVERTAKE_PACE_MAX_DAYS = 14;
+
     private const CHART_DOT_RADIUS = 3.2;
 
     private const CHART_DOT_LAST_RADIUS = 4.4;
@@ -115,7 +122,7 @@ class ExportStaticSite extends Command
         '#c4b5fd',
         '#34d399',
         '#fb7185',
-        '#fbbf24',
+        '#cbd5e1',
         '#22d3ee',
         '#f472b6',
         '#a78bfa',
@@ -1362,76 +1369,193 @@ XML);
      */
     private function movieHistoryHtml(array $movie, bool $isJapan): string
     {
-        $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
-        $sections = [];
+        $sections = [$this->rankingRaceSection($movie, $isJapan)];
 
-        $next = $history['nextToOvertake'] ?? null;
-        if (is_array($next) && ! empty($next['title']) && ! empty($next['remainingLabel'])) {
-            $href = '/movies/'.$this->h((string) ($next['key'] ?? '')).'/';
-            $rankSuffix = is_numeric($next['rank'] ?? null)
-                ? 'を抜いて第'.(int) $next['rank'].'位'
-                : 'を抜く';
-            $sections[] = '<section class="movie-next">'
-                .'<h2>次に抜く作品</h2>'
-                .'<p>あと'.$this->h((string) $next['remainingLabel'])
-                .'で<a href="'.$href.'">『'.$this->h((string) $next['title']).'』</a>'
-                .$rankSuffix.'</p>'
-                .'</section>';
-        }
-
-        $trajectory = $this->trajectorySection($movie, $isJapan);
+        $milestones = $this->milestonesHtml($movie, $isJapan);
+        $trajectory = $this->trajectorySection($movie, $isJapan, $milestones);
         if ($trajectory !== '') {
             $sections[] = $trajectory;
+        } elseif ($milestones !== '') {
+            $sections[] = '<section class="movie-section"><h2>到達スピード</h2>'.$milestones.'</section>';
         }
 
-        $milestoneItems = [];
-        foreach ($history['milestones'] ?? [] as $milestone) {
-            if (! is_array($milestone) || ! isset($milestone['threshold'])) {
-                continue;
-            }
-            $amount = Insights::formatAmount((int) $milestone['threshold'], $isJapan);
-            $days = $milestone['daysToReach'] ?? null;
-            $line = $days !== null
-                ? $amount.' — 公開'.(int) $days.'日目（発表ベース）'
-                : $amount.' — 発表ベース';
-            $milestoneItems[] = '<li>'.$this->h($line).'</li>';
-        }
-        if ($milestoneItems !== []) {
-            $sections[] = '<section class="movie-section movie-speed"><h2>到達スピード</h2><ul class="movie-speed-list">'
-                .implode('', $milestoneItems)
-                .'</ul></section>';
-        }
-
-        $momentum = $movie['momentum'] ?? null;
-        if (is_array($momentum) && ! empty($momentum['hasHistory'])) {
-            $items = [];
-            if (! empty($momentum['deltaLabel'])) {
-                $label = $momentum['deltaLabel'];
-                if (! empty($momentum['daysSincePrev'])) {
-                    $label .= '（'.$momentum['daysSincePrev'].'日前の発表比）';
-                }
-                $items[] = '<div><dt>前回からの伸び</dt><dd>'.$this->h($label).'</dd></div>';
-            }
-            if (! empty($momentum['dailyPaceLabel'])) {
-                $items[] = '<div><dt>1日あたり</dt><dd>'.$this->h($momentum['dailyPaceLabel']).'</dd></div>';
-            }
-            if (! empty($momentum['rankDeltaLabel'])) {
-                $items[] = '<div><dt>順位変動</dt><dd>'.$this->h($momentum['rankDeltaLabel']).'</dd></div>';
-            }
-            if (! empty($momentum['passedLabel'])) {
-                $items[] = '<div><dt>追い抜き</dt><dd>'.$this->h($momentum['passedLabel']).'</dd></div>';
-            }
-            if ($items !== []) {
-                $sections[] = '<section class="movie-section hit-scale"><h2>最近の伸び</h2><dl class="movie-stats">'.implode('', $items).'</dl></section>';
-            }
-        }
-
-        if ($sections === []) {
+        $html = implode('', $sections);
+        if ($html === '') {
             return '';
         }
 
-        return implode('', $sections)
-            .'<p class="hit-scale-disclaimer">発表ベースの記録です。チケット料金のインフレは未調整です。</p>';
+        return $html.'<p class="movie-data-note">発表ベースの記録です。チケット料金のインフレは未調整です。</p>';
+    }
+
+    /**
+     * 大台を超えた日。グラフのすぐ下に添える。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function milestonesHtml(array $movie, bool $isJapan): string
+    {
+        $items = [];
+        foreach ($movie['pageHistory']['milestones'] ?? [] as $milestone) {
+            if (! is_array($milestone) || ! isset($milestone['threshold'])) {
+                continue;
+            }
+            $amount = number_format((int) $milestone['threshold'] / 100_000_000).($isJapan ? '億円' : '億ドル');
+            $days = $milestone['daysToReach'] ?? null;
+            $items[] = '<li><strong>'.$this->h($amount).'</strong>'
+                .($days !== null ? '公開'.(int) $days.'日目に突破' : '突破').'</li>';
+        }
+
+        return $items === [] ? '' : '<ul class="movie-milestones">'.implode('', $items).'</ul>';
+    }
+
+    /**
+     * ランキングで前後にいる作品。ランキング外の作品は null。
+     *
+     * @param  array<string, mixed>  $movie
+     * @return array{rows: list<array<string, mixed>>, passedCount: int}|null
+     */
+    private function rankingRace(array $movie, bool $isJapan): ?array
+    {
+        $delta = (int) ($movie['momentum']['delta'] ?? 0);
+        $previous = $delta > 0 && $this->isClimbing($movie)
+            ? (int) ($movie['boxOffice'] ?? 0) - $delta
+            : null;
+
+        return RankingRace::build(
+            (string) ($movie['id'] ?? ''),
+            $this->relatedIndexes[$isJapan ? 'rankingJapan' : 'rankingGlobal'] ?? [],
+            $previous,
+        );
+    }
+
+    /**
+     * 公開中で、この1週間に興収が増えたか。古い伸びを「今のペース」として見せないための条件。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function isClimbing(array $movie): bool
+    {
+        $increasedAt = $movie['pageHistory']['grossIncreasedAt'] ?? null;
+        if (empty($movie['isActive']) || ! is_string($increasedAt) || $increasedAt === '') {
+            return false;
+        }
+
+        try {
+            return Carbon::parse($increasedAt)->greaterThanOrEqualTo(now()->subDays(self::CLIMBING_WITHIN_DAYS));
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * 「順位の階段」。前後の作品をポスターで並べ、次に抜く作品との差を見せる。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function rankingRaceSection(array $movie, bool $isJapan): string
+    {
+        $next = $movie['pageHistory']['nextToOvertake'] ?? null;
+        $hasNext = is_array($next) && ! empty($next['title']) && ! empty($next['remainingLabel']);
+        $race = $this->rankingRace($movie, $isJapan);
+        if (! $hasNext && $race === null) {
+            return '';
+        }
+
+        $lead = '';
+        if ($hasNext) {
+            $lead = '<p class="movie-race-lead">あと<strong>'.$this->h((string) $next['remainingLabel']).'</strong>で'
+                .'<a href="/movies/'.$this->h((string) ($next['key'] ?? '')).'/">『'.$this->h((string) $next['title']).'』</a>'
+                .(is_numeric($next['rank'] ?? null) ? 'を抜いて第'.(int) $next['rank'].'位' : 'を抜く')
+                .'</p>';
+        }
+
+        $notes = [];
+        if (($race['passedCount'] ?? 0) > 0) {
+            $notes[] = '前回の発表から'.$race['passedCount'].'作品を抜きました。';
+        }
+        $pace = $hasNext ? $this->overtakePaceText($movie, $next) : '';
+        if ($pace !== '') {
+            $notes[] = $pace;
+        }
+
+        return '<section class="movie-section movie-race">'
+            .'<h2>'.($hasNext ? '次に抜く作品' : '歴代ランキングでの位置').'</h2>'
+            .$lead
+            .($notes !== [] ? '<p class="movie-race-note">'.$this->h(implode('', $notes)).'</p>' : '')
+            .($race !== null ? $this->raceStepsHtml($race['rows'], $isJapan) : '')
+            .'</section>';
+    }
+
+    /**
+     * 今のペースで次の作品に届く時期。ペースは落ちていくので、近いときだけ書く。
+     * 金額は最後に増えた日のものなので、そこから今日までの日数を引く。
+     *
+     * @param  array<string, mixed>  $movie
+     * @param  array<string, mixed>  $next
+     */
+    private function overtakePaceText(array $movie, array $next): string
+    {
+        $momentum = is_array($movie['momentum'] ?? null) ? $movie['momentum'] : [];
+        $delta = (int) ($momentum['delta'] ?? 0);
+        $remaining = (int) ($next['remaining'] ?? 0);
+        if ($delta <= 0 || $remaining <= 0 || empty($momentum['dailyPaceLabel']) || ! $this->isClimbing($movie)) {
+            return '';
+        }
+
+        $interval = max(1, (int) ($momentum['daysSincePrev'] ?? 1));
+        $elapsed = max(0, (int) floor(Carbon::parse($movie['pageHistory']['grossIncreasedAt'])->diffInDays(now())));
+        $days = (int) ceil($remaining * $interval / $delta);
+        if ($days <= max($interval, $elapsed)) {
+            return 'この伸びが続けば、次の発表で追い抜きそうです。';
+        }
+
+        return $days - $elapsed <= self::OVERTAKE_PACE_MAX_DAYS
+            ? $momentum['dailyPaceLabel'].'の今のペースなら、あと'.($days - $elapsed).'日ほどで追い抜きそうです。'
+            : '';
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function raceStepsHtml(array $rows, bool $isJapan): string
+    {
+        $count = count($rows);
+        $items = '';
+        foreach ($rows as $index => $row) {
+            $class = 'movie-step'
+                .($row['isSelf'] ? ' is-self' : '')
+                .($row['isPassed'] ? ' is-passed' : '')
+                .($row['isFar'] ? ' is-far' : '');
+            $title = $this->h($row['title']);
+            $gap = Insights::formatAmount(abs($row['gap']), $isJapan);
+            $gapLabel = match (true) {
+                $row['isSelf'] => 'この作品',
+                (float) $gap === 0.0 => 'ほぼ同じ',
+                $row['isPassed'] => '抜いた',
+                $row['gap'] > 0 => 'あと'.$gap,
+                default => $gap.'下',
+            };
+            $body = $this->posterThumb($row['posterUrl'])
+                .'<span class="movie-step-block">'
+                .'<span class="movie-step-rank">'.$row['rank'].'<small>位</small></span>'
+                .'<span class="movie-step-title">'.$title.'</span>'
+                .'<span class="movie-step-revenue">'.$this->h((string) $row['revenue']).'</span>'
+                .'<span class="movie-step-gap">'.$this->h($gapLabel).'</span>'
+                .'</span>';
+            $items .= '<li class="'.$class.'" style="--step:'.($count - 1 - $index).'"'.($row['isSelf'] ? ' aria-current="true"' : '').'>'
+                .($row['isSelf'] ? '<span class="movie-step-link">'.$body.'</span>' : '<a class="movie-step-link" href="'.$this->h($row['href']).'">'.$body.'</a>')
+                .'</li>';
+        }
+
+        return '<ol class="movie-steps">'.$items.'</ol>';
+    }
+
+    /** 作品名をすぐそばに文字で出す所で使う、飾りのポスター。 */
+    private function posterThumb(?string $url): string
+    {
+        return $url
+            ? '<img class="movie-thumb" src="'.$this->h($url).'" alt="" width="342" height="513" loading="lazy" decoding="async">'
+            : '<span class="movie-thumb is-empty"></span>';
     }
 
     /**
@@ -1476,7 +1600,7 @@ XML);
     /**
      * @param  array<string, mixed>  $movie
      */
-    private function trajectorySection(array $movie, bool $isJapan): string
+    private function trajectorySection(array $movie, bool $isJapan, string $milestones = ''): string
     {
         $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
         $self = $this->chartRows(
@@ -1485,7 +1609,7 @@ XML);
             $history['releaseDatePrecision'] ?? ($movie['releaseDatePrecision'] ?? null),
             $isJapan,
         );
-        $solo = $this->chartSvg($self, [], $isJapan, 'solo', (string) ($movie['title'] ?? 'この作品'));
+        $solo = $this->responsiveChart($self, [], $isJapan, 'solo', (string) ($movie['title'] ?? 'この作品'));
         if ($solo === '') {
             return '';
         }
@@ -1510,9 +1634,9 @@ XML);
 
         $compare = ($others === [] || ! $this->chartRangesOverlap($self, $others))
             ? ''
-            : $this->chartSvg($self, $others, $isJapan, 'compare', (string) ($movie['title'] ?? 'この作品'));
+            : $this->responsiveChart($self, $others, $isJapan, 'compare', (string) ($movie['title'] ?? 'この作品'));
         if ($compare === '') {
-            return '<section class="movie-section movie-trajectory"><h2>興収の推移</h2>'.$soloPanel.$table.'</section>';
+            return '<section class="movie-section movie-trajectory"><h2>興収の推移</h2>'.$soloPanel.$milestones.$table.'</section>';
         }
 
         $legend = '<p class="movie-chart-legend"><span class="movie-chart-key is-self">'
@@ -1534,7 +1658,20 @@ XML);
             .$soloPanel
             .'<div class="movie-chart-panel" data-chart="compare">'.$compare.$legend
             .$this->chartCaptionHtml(true, str_contains($compare, 'data-y-zoomed="1"'), true)
-            .'</div>'.$table.'</section>';
+            .'</div>'.$milestones.$table.'</section>';
+    }
+
+    /**
+     * 同じグラフを広い画面用と狭い画面用の2つの縦横比で書き出し、CSS で片方だけ見せる。
+     * 1つを縮めると、スマホで文字が読めなくなるか横スクロールが要るため。
+     *
+     * @param  list<array{at: string, ts: int, day: int|null, boxOffice: int}>  $self
+     * @param  list<array{key: string, title: string, color: string, points: list<array{at: string, ts: int, day: int|null, boxOffice: int}>}>  $others
+     */
+    private function responsiveChart(array $self, array $others, bool $isJapan, string $id, string $selfTitle): string
+    {
+        return $this->chartSvg($self, $others, $isJapan, $id, $selfTitle)
+            .$this->chartSvg($self, $others, $isJapan, $id.'-narrow', $selfTitle, true);
     }
 
     /**
@@ -1553,6 +1690,8 @@ XML);
         $lines = [];
         $previous = null;
         $lastIndex = array_key_last($rows);
+        $amounts = array_column($rows, 'boxOffice');
+        $maxDelta = max(array_map(fn (int $next, int $before): int => $next - $before, array_slice($amounts, 1), array_slice($amounts, 0, -1)));
 
         foreach ($rows as $index => $row) {
             $at = Carbon::createFromTimestamp((int) $row['ts'])->timezone('Asia/Tokyo');
@@ -1564,6 +1703,7 @@ XML);
                 $dayLabel = $day === 0 ? '初日' : $day.'日';
             }
 
+            $bar = '';
             if ($previous === null) {
                 $deltaLabel = '—';
                 $deltaClass = '';
@@ -1572,6 +1712,7 @@ XML);
                 if ($delta > 0) {
                     $deltaLabel = Insights::formatDelta($delta, $isJapan);
                     $deltaClass = ' is-up';
+                    $bar = '<span class="movie-chart-bar" style="width:'.sprintf('%.1f', $delta / $maxDelta * 100).'%"></span>';
                 } elseif ($delta < 0) {
                     $deltaLabel = '—';
                     $deltaClass = '';
@@ -1585,14 +1726,15 @@ XML);
                 .'<th scope="row">'.$this->h($at->format('Y/n/j')).'</th>'
                 .'<td>'.$this->h($dayLabel).'</td>'
                 .'<td class="is-amount">'.$this->h(Insights::formatAmount((int) $row['boxOffice'], $isJapan)).'</td>'
-                .'<td class="is-delta'.$deltaClass.'">'.$this->h($deltaLabel).'</td>'
+                .'<td class="is-delta'.$deltaClass.'">'.$this->h($deltaLabel).$bar.'</td>'
                 .'</tr>';
             $previous = $row;
         }
 
         $body = implode('', array_reverse($lines));
 
-        return '<div class="movie-chart-table-wrap">'
+        return '<details class="movie-records"><summary>発表ごとの記録（'.count($rows).'回分）</summary>'
+            .'<div class="movie-chart-table-wrap">'
             .'<table class="movie-chart-table">'
             .'<caption>増分は前回発表との差。</caption>'
             .'<thead><tr>'
@@ -1600,7 +1742,7 @@ XML);
             .'<th scope="col">'.($fromRelease ? '公開日数' : '経過日数').'</th>'
             .'<th scope="col">累計</th>'
             .'<th scope="col">増分</th>'
-            .'</tr></thead><tbody>'.$body.'</tbody></table></div>';
+            .'</tr></thead><tbody>'.$body.'</tbody></table></div></details>';
     }
 
     /**
@@ -1615,7 +1757,7 @@ XML);
      * @param  list<array{at: string, ts: int, day: int|null, boxOffice: int}>  $self
      * @param  list<array{key: string, title: string, color: string, points: list<array{at: string, ts: int, day: int|null, boxOffice: int}>}>  $others
      */
-    private function chartSvg(array $self, array $others, bool $isJapan, string $id, string $selfTitle = ''): string
+    private function chartSvg(array $self, array $others, bool $isJapan, string $id, string $selfTitle = '', bool $narrow = false): string
     {
         if (count($self) < 2) {
             return '';
@@ -1664,13 +1806,13 @@ XML);
             $yTicks,
         );
 
-        $width = 640;
-        $height = 236;
-        $padL = 62.0;
+        $width = $narrow ? 320 : 640;
+        $height = $narrow ? 230 : 236;
+        $padL = $narrow ? 40.0 : 62.0;
         foreach ($yTickLabels as $label) {
-            $padL = max($padL, $this->chartLabelWidth($label) + 16);
+            $padL = max($padL, $this->chartLabelWidth($label) + ($narrow ? 12 : 16));
         }
-        $padR = 18;
+        $padR = $narrow ? 10 : 18;
         $padT = 28;
         $padB = 36;
         $plotW = $width - $padL - $padR;
@@ -1770,30 +1912,16 @@ XML);
             .$guides
             .'<path class="movie-chart-area" fill="url(#'.$fillId.')" d="'.$area.'"/>'
             .$othersSvg
-            .'<polyline class="movie-chart-line" points="'.$polyline.'"/>'
+            .'<polyline class="movie-chart-line" pathLength="1" points="'.$polyline.'"/>'
             .$dots
             .$valueLabels
             .$axis
             .'</svg>';
 
         $hits = $this->chartHitsHtml($self, $others, $selfTitle, $isJapan, $useDays, $announceDates, $xOf, $yPos, $width, $height);
-        $yAxis = '<div class="movie-chart-y" aria-hidden="true">';
-        foreach ($yTicks as $index => $threshold) {
-            $top = ($yPos($threshold) + 3.5) / $height * 100;
-            $yAxis .= '<span style="top:'.sprintf('%.2f', $top).'%">'.$this->h($yTickLabels[$index]).'</span>';
-        }
-        $yAxis .= '</div>';
-
         $zoomAttr = $yZoomed ? ' data-y-zoomed="1"' : '';
-        $frameStyle = '--chart-pad:'.sprintf('%.2f', $padL)
-            .';--chart-view:'.$width
-            .';--chart-height:'.$height;
 
-        return '<div class="movie-chart-frame" style="'.$frameStyle.'"'.$zoomAttr.'>'
-            .'<div class="movie-chart-scroll"><div class="movie-chart-canvas">'.$svg.$hits.'</div></div>'
-            .$yAxis
-            .'<p class="movie-chart-scroll-hint">横に動かすと続きが見られます。</p>'
-            .'</div>';
+        return '<div class="movie-chart-frame '.($narrow ? 'is-narrow' : 'is-wide').'"'.$zoomAttr.'>'.$svg.$hits.'</div>';
     }
 
     /**
@@ -1833,7 +1961,9 @@ XML);
                 $line = $item['self']
                     ? '累計 '.$amount
                     : '『'.$title.'』 '.$amount;
-                $hits .= '<button type="button" class="movie-chart-hit'.($item['self'] ? ' is-self' : '').'" style="left:'
+                // 端の点の吹き出しは画面の外へ出ないよう内側へ寄せる
+                $edge = $left < 30 ? ' is-start' : ($left > 70 ? ' is-end' : '');
+                $hits .= '<button type="button" class="movie-chart-hit'.($item['self'] ? ' is-self' : '').$edge.'" style="left:'
                     .sprintf('%.2f', $left).'%;--hit-top:'.sprintf('%.2f', $top).'%;--hit-color:'.$this->h((string) $item['color'])
                     .'" aria-label="'.$this->h($dayLabel.' '.$line).'">'
                     .'<span class="movie-chart-vline"></span>'
@@ -3213,7 +3343,11 @@ XML);
             : '';
 
         $posterHtml = $movie['posterUrl']
-            ? '<div class="movie-poster-frame"><img src="'.$this->h($this->absoluteUrl($movie['posterUrl'])).'" alt="'.$this->h($title).'" class="movie-poster" width="160" height="240" loading="lazy"></div>'
+            ? '<div class="movie-poster-frame"><img src="'.$this->h($this->absoluteUrl($movie['posterUrl'])).'" alt="'.$this->h($title).'" class="movie-poster" width="342" height="513" fetchpriority="high"></div>'
+            : '';
+        // 作品ごとの色を出すため、同じポスターを大きくぼかして上部の背景に敷く
+        $backdropHtml = $movie['posterUrl']
+            ? '<div class="movie-backdrop" aria-hidden="true"><img src="'.$this->h($this->absoluteUrl($movie['posterUrl'])).'" alt=""></div>'
             : '';
 
         $jsonLd = json_encode([
@@ -3266,6 +3400,7 @@ XML);
         $increasedRow = $increasedOn !== null
             ? '<div><dt>興行が増えた日</dt><dd>'.$this->h($increasedOn).'</dd></div>'."\n            "
             : '';
+        $growthRow = $this->heroGrowthRow($movie);
         $eHomeUrl = $this->h($homeUrl);
         $footerInner = $this->siteFooterInnerHtml();
         $historyHtml = $this->movieHistoryHtml($movie, $isJapan);
@@ -3274,33 +3409,34 @@ XML);
         $backParts = [];
         if (! empty($movie['isActive'])) {
             $nowPath = $isJapan ? '/now/' : '/now/global/';
-            $backParts[] = '<a href="'.$this->h($nowPath).'">公開中の動向に戻る</a>';
+            $backParts[] = '<a href="'.$this->h($nowPath).'">公開中の動向</a>';
         }
-        $backParts[] = '<a href="'.$eHomeUrl.'">'.$eRankLabel.'一覧に戻る</a>';
+        $backParts[] = '<a href="'.$eHomeUrl.'">'.$eRankLabel.'</a>';
         $seriesLink = $this->seriesMovieLinks[(string) ($movie['id'] ?? '')] ?? null;
         $brandLink = $this->brandMovieLinks[(string) ($movie['id'] ?? '')] ?? null;
         $seriesHtml = '';
         if (is_array($seriesLink) && ($seriesLink['href'] ?? '') !== '') {
             $seriesHtml = '<p class="movie-series-link">シリーズ: <a href="'.$this->h((string) $seriesLink['href']).'">'.$this->h((string) $seriesLink['name']).'</a></p>';
-            $backParts[] = '<a href="'.$this->h((string) $seriesLink['href']).'">シリーズページ</a>';
         }
         if (is_array($brandLink) && ($brandLink['href'] ?? '') !== '') {
             $seriesHtml .= '<p class="movie-series-link">ブランド: <a href="'.$this->h((string) $brandLink['href']).'">'.$this->h((string) $brandLink['name']).'</a></p>';
-            $backParts[] = '<a href="'.$this->h((string) $brandLink['href']).'">ブランドページ</a>';
         }
         $relatedHtml = $this->relatedMoviesHtml(RelatedMovies::pick($movie, [
             'series' => $this->relatedIndexes['series'],
             'brand' => $this->relatedIndexes['brand'],
-            'ranking' => $isJapan
-                ? ($this->relatedIndexes['rankingJapan'] ?? [])
-                : ($this->relatedIndexes['rankingGlobal'] ?? []),
+            // 順位が近い作品は「順位の階段」に出ているので、関連作品では繰り返さない
+            'ranking' => match (true) {
+                $this->rankingRace($movie, $isJapan) !== null => [],
+                $isJapan => $this->relatedIndexes['rankingJapan'] ?? [],
+                default => $this->relatedIndexes['rankingGlobal'] ?? [],
+            },
         ]));
-        $backHtml = '<p class="movie-back-link">'.implode(' · ', $backParts).'</p>';
+        if ($siblingPath) {
+            $backParts[] = '<a href="'.$this->h($siblingPath).'">'.($isJapan ? '世界ランキングの同作品' : '日本ランキングの同作品').'</a>';
+        }
+        $backHtml = '<nav class="movie-back-link" aria-label="ほかのページ">'.implode('', $backParts).'</nav>';
         $relatedLink = $siblingUrl
             ? '<link rel="related" href="'.$this->h($siblingUrl).'">'."\n    "
-            : '';
-        $siblingAnchor = $siblingPath
-            ? '<a href="'.$this->h($siblingPath).'" hidden>'.($isJapan ? '世界ランキングの同作品' : '日本ランキングの同作品').'</a>'
             : '';
 
         return <<<HTML
@@ -3343,6 +3479,7 @@ XML);
     <header>
       <a href="/" class="logo-link" aria-label="MUBIRAN トップ"><img src="/images/logo.png" alt="MUBIRAN" class="logo-img"></a>
     </header>
+    {$backdropHtml}
     <main class="container movie-page-main">
       <nav class="movie-breadcrumb" aria-label="パンくずリスト">
         <a href="/">ホーム</a>
@@ -3359,7 +3496,7 @@ XML);
           <dl class="movie-hero-stats">
             <div><dt>{$eRankLabel}</dt><dd>{$eRankValue}</dd></div>
             <div><dt>興行収入</dt><dd>{$eRevenue}</dd></div>
-            {$yenRow}{$increasedRow}<div><dt>公開日</dt><dd>{$eReleaseDate}</dd></div>
+            {$growthRow}{$yenRow}{$increasedRow}<div><dt>公開日</dt><dd>{$eReleaseDate}</dd></div>
           </dl>
         </div>
         {$historyHtml}
@@ -3368,7 +3505,6 @@ XML);
         {$relatedHtml}
       </article>
       {$backHtml}
-      {$siblingAnchor}
     </main>
     <footer>
       <div class="container">
@@ -3378,6 +3514,29 @@ XML);
   </body>
 </html>
 HTML;
+    }
+
+    /**
+     * 累計のすぐ下に出す、前回の発表からの伸びと1週間の順位の動き。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function heroGrowthRow(array $movie): string
+    {
+        $momentum = is_array($movie['momentum'] ?? null) ? $movie['momentum'] : [];
+        // 上映が終わった作品の小さな訂正や、表示の桁より小さい伸び（+0.00億ドル）は出さない
+        if (empty($movie['isActive']) || empty($momentum['deltaLabel']) || preg_match('/[1-9]/', (string) $momentum['deltaLabel']) !== 1) {
+            return '';
+        }
+
+        $days = (int) ($momentum['daysSincePrev'] ?? 0);
+        $label = $this->h((string) $momentum['deltaLabel'])
+            .($days > 0 ? '<small>前回の発表から'.$days.'日で</small>' : '');
+        if (! empty($momentum['rankDeltaLabel'])) {
+            $label .= '<small>1週間で'.$this->h((string) $momentum['rankDeltaLabel']).'</small>';
+        }
+
+        return '<div class="movie-hero-growth"><dt>前回からの伸び</dt><dd>'.$label.'</dd></div>'."\n            ";
     }
 
     /**
@@ -3654,7 +3813,7 @@ HTML;
     }
 
     /**
-     * @param  list<array{id: string, title: string, href: string, revenue: ?string}>  $related
+     * @param  list<array{id: string, title: string, href: string, revenue: ?string, posterUrl: ?string}>  $related
      */
     private function relatedMoviesHtml(array $related): string
     {
@@ -3667,10 +3826,10 @@ HTML;
             $title = $this->h((string) $item['title']);
             $href = $this->h((string) $item['href']);
             $revenue = trim((string) ($item['revenue'] ?? ''));
-            $meta = $revenue !== ''
-                ? ' <span class="movie-related-revenue">'.$this->h($revenue).'</span>'
-                : '';
-            $items[] = '<li><a href="'.$href.'">'.$title.'</a>'.$meta.'</li>';
+            $items[] = '<li><a href="'.$href.'">'.$this->posterThumb($item['posterUrl'] ?? null)
+                .'<span class="movie-related-title">'.$title.'</span></a>'
+                .($revenue !== '' ? '<span class="movie-related-revenue">'.$this->h($revenue).'</span>' : '')
+                .'</li>';
         }
 
         return '<section class="movie-section movie-related"><h2>関連作品</h2><ul class="movie-related-list">'.implode('', $items).'</ul></section>';

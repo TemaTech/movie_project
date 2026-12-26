@@ -13,7 +13,7 @@ class RelatedMovies
      *     brand?: array<string, list<array<string, mixed>>>,
      *     ranking?: list<array<string, mixed>>
      * }  $indexes
-     * @return list<array{id: string, title: string, href: string, revenue: ?string}>
+     * @return list<array{id: string, title: string, href: string, revenue: ?string, posterUrl: ?string}>
      */
     public static function pick(array $movie, array $indexes): array
     {
@@ -247,6 +247,7 @@ class RelatedMovies
             'title' => $title,
             'href' => $href,
             'revenue' => self::revenueLabel($item),
+            'posterUrl' => self::posterUrl($item),
         ];
     }
 
@@ -276,7 +277,7 @@ class RelatedMovies
 
     /**
      * @param  array<string, mixed>  $film
-     * @return array{id: string, title: string, href: string, revenue: ?string, releaseDate: ?string, releaseYear: ?int, boxOffice: int, rank: ?int}|null
+     * @return array{id: string, title: string, href: string, revenue: ?string, posterUrl: ?string, releaseDate: ?string, releaseYear: ?int, boxOffice: int, rank: ?int}|null
      */
     private static function normalize(array $film): ?array
     {
@@ -301,6 +302,7 @@ class RelatedMovies
             'title' => $title,
             'href' => $href,
             'revenue' => self::revenueLabel($film),
+            'posterUrl' => self::posterUrl($film),
             'releaseDate' => is_string($film['releaseDate'] ?? null) && $film['releaseDate'] !== ''
                 ? (string) $film['releaseDate']
                 : null,
@@ -321,6 +323,16 @@ class RelatedMovies
         }
 
         return $revenue;
+    }
+
+    /**
+     * @param  array<string, mixed>  $film
+     */
+    private static function posterUrl(array $film): ?string
+    {
+        $url = $film['posterUrl'] ?? null;
+
+        return is_string($url) && $url !== '' ? $url : null;
     }
 
     /**

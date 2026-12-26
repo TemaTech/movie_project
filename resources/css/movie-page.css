@@ -1,0 +1,334 @@
+/* 作品ページ（/movies/…/）。HTML は ExportStaticSite::moviePageHtml。
+   金色は「この作品」を指すときだけに使う（累計・順位の階段・グラフの線）。ほかの作品や見出しは白と灰色。 */
+.movie-page {
+    --step-bg: #1b1b1d;
+    --up: #86efac;
+    position: relative;
+    isolation: isolate;
+}
+.movie-page .movie-page-main { max-width: 920px; padding: 20px 20px 0; }
+.movie-page a:focus-visible,
+.movie-page summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 3px; }
+
+.movie-backdrop {
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: 640px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 35%, transparent);
+    mask-image: linear-gradient(#000 35%, transparent);
+}
+.movie-backdrop img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: .42;
+    filter: blur(48px) saturate(1.35);
+    transform: scale(1.25);
+}
+
+.movie-breadcrumb { color: var(--text-secondary); font-size: .8rem; margin-bottom: 20px; display: flex; gap: 8px; flex-wrap: wrap; }
+.movie-breadcrumb a { color: inherit; }
+.movie-breadcrumb a:hover { color: var(--text-primary); }
+
+/* --- 上部: ポスターと累計 --- */
+.movie-hero {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    grid-template-areas: "poster body" "poster stats";
+    grid-template-rows: auto 1fr;
+    column-gap: 36px;
+    row-gap: 20px;
+}
+.movie-hero:not(:has(.movie-poster-frame)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "stats"; }
+.movie-poster-frame { grid-area: poster; }
+.movie-poster {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: 6px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
+}
+.movie-hero-body { grid-area: body; min-width: 0; padding-top: 4px; }
+.movie-page-title { font-size: clamp(1.2rem, 2.8vw, 1.65rem); font-weight: 700; margin: 0; line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; }
+.movie-original-title { color: #c4c4c8; font-size: .88rem; margin: 4px 0 0; }
+
+.movie-hero-stats {
+    grid-area: stats;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: space-between;
+    gap: 14px 32px;
+    margin: 0;
+}
+.movie-hero-stats dt { color: #b4b4ba; font-size: .78rem; margin: 0 0 2px; }
+.movie-hero-stats dd { font-family: var(--font-num), var(--font-body); font-size: 1.1rem; line-height: 1.3; margin: 0; font-variant-numeric: tabular-nums; }
+/* 1つ目が順位、2つ目が累計。この2つと伸びは1行ずつ使う */
+.movie-hero-stats > div:nth-child(1),
+.movie-hero-stats > div:nth-child(2),
+.movie-hero-stats > .movie-hero-growth { flex: 0 0 100%; }
+.movie-hero-stats > div:nth-child(1) { display: flex; align-items: baseline; gap: 10px; }
+.movie-hero-stats > div:nth-child(1) dt { font-size: .95rem; margin: 0; }
+.movie-hero-stats > div:nth-child(1) dd { font-size: 1.5rem; font-weight: 700; }
+.movie-hero-stats > div:nth-child(2) { margin-top: -14px; }
+.movie-hero-stats > div:nth-child(2) dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.movie-hero-stats > div:nth-child(2) dd {
+    font-size: clamp(3.1rem, 9.6vw, 5.4rem);
+    font-weight: 700;
+    line-height: 1.12;
+    letter-spacing: -.01em;
+    color: var(--accent-gold);
+    white-space: nowrap;
+}
+.movie-hero-growth { display: flex; align-items: baseline; gap: 10px; margin-top: -10px; }
+.movie-hero-stats .movie-hero-growth dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.movie-hero-stats .movie-hero-growth dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 1.3rem; font-weight: 700; color: var(--up); }
+.movie-hero-growth small { font-family: var(--font-body); font-size: .82rem; font-weight: 400; color: #d4d4d8; }
+
+/* --- 各欄の共通 --- */
+.movie-section { margin: 60px 0 0; }
+/* 日本語を文節の途中で折り返さない（対応していないブラウザでは今までどおり） */
+.movie-section h2,
+.movie-section p,
+.movie-page-title { word-break: auto-phrase; }
+.movie-section h2 { font-size: 1.15rem; font-weight: 700; margin: 0 0 14px; line-height: 1.5; }
+.movie-section p { color: var(--text-secondary); line-height: 1.7; margin: 0; }
+.movie-data-note { color: var(--text-secondary); font-size: .78rem; margin: 14px 0 0; }
+
+/* --- 順位の階段 --- */
+.movie-section p.movie-race-lead { font-size: clamp(1.15rem, 3.4vw, 1.6rem); font-weight: 700; line-height: 1.5; color: var(--text-primary); text-wrap: balance; }
+.movie-race:has(.movie-race-lead) h2 { font-size: .9rem; font-weight: 500; color: var(--text-secondary); margin-bottom: 4px; }
+.movie-race-lead strong { font-family: var(--font-num), var(--font-body); font-size: 1.2em; color: var(--accent-gold); padding: 0 .15em; }
+.movie-race-lead a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .35); text-underline-offset: .25em; }
+.movie-race-lead a:hover { text-decoration-color: currentColor; }
+.movie-section p.movie-race-note { font-size: .9rem; margin-top: 6px; }
+
+.movie-steps {
+    list-style: none;
+    display: flex;
+    flex-direction: row-reverse; /* 右へ行くほど上の順位。HTML は順位の順のまま */
+    align-items: flex-end;
+    gap: 6px;
+    margin: 28px 0 0;
+    padding: 0;
+}
+.movie-step { flex: 1 1 0; min-width: 0; }
+.movie-step.is-self { flex-grow: 1.35; }
+.movie-step-link { display: block; color: inherit; text-decoration: none; }
+.movie-thumb { display: block; width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 4px; background: #242427; }
+.movie-step .movie-thumb { width: 74%; margin: 0 auto; border-radius: 4px 4px 0 0; }
+.movie-step.is-self .movie-thumb { width: 84%; }
+.movie-step:not(.is-self) .movie-thumb { opacity: .72; transition: opacity .15s; }
+.movie-step a:hover .movie-thumb,
+.movie-step a:focus-visible .movie-thumb { opacity: 1; }
+.movie-step-block {
+    display: block;
+    background: var(--step-bg);
+    border-radius: 4px 4px 0 0;
+    padding: 12px 12px calc(14px + var(--step) * 26px);
+    text-align: center;
+}
+.movie-step-rank { display: block; font-family: var(--font-num), var(--font-body); font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
+.movie-step-rank small { font-size: .5em; font-weight: 500; margin-left: 2px; }
+.movie-step-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    height: 2.9em;
+    margin: 6px 0 4px;
+    font-size: .8rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.movie-step-revenue { display: block; font-family: var(--font-num), var(--font-body); font-size: .95rem; white-space: nowrap; }
+.movie-step-gap { display: block; margin-top: 2px; font-size: .75rem; color: var(--text-secondary); white-space: nowrap; }
+.movie-step.is-passed .movie-step-gap { color: var(--up); }
+.movie-step.is-self .movie-step-block { background: var(--accent-gold); color: #14110a; }
+.movie-step.is-self .movie-step-rank { font-size: 2.4rem; }
+.movie-step.is-self .movie-step-title { font-weight: 700; }
+.movie-step.is-self .movie-step-gap { color: inherit; }
+
+/* --- 興収の推移 --- */
+.movie-trajectory { position: relative; }
+.movie-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.movie-section .movie-chart-head h2 { margin: 0; }
+.movie-chart-tabs { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--step-bg); }
+.movie-chart-tabs label { font-size: .8rem; color: var(--text-secondary); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.movie-chart-tabs label:hover { color: var(--text-primary); }
+.movie-chart-mode { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#chartSolo:checked ~ .movie-chart-head label[for="chartSolo"],
+#chartCompare:checked ~ .movie-chart-head label[for="chartCompare"] { color: #14110a; background: #f4f4f5; font-weight: 700; }
+#chartSolo:focus-visible ~ .movie-chart-head label[for="chartSolo"],
+#chartCompare:focus-visible ~ .movie-chart-head label[for="chartCompare"] { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+#chartSolo:checked ~ [data-chart="compare"],
+#chartCompare:checked ~ [data-chart="solo"] { display: none; }
+
+.movie-chart-frame { position: relative; }
+.movie-chart-frame.is-narrow { display: none; }
+.movie-chart { width: 100%; height: auto; display: block; }
+.movie-chart-line { fill: none; stroke: var(--accent-gold); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.movie-chart-area { stroke: none; }
+.movie-chart.is-compare .movie-chart-area { opacity: .5; }
+.movie-chart-other { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.movie-chart-other-hit { fill: none; stroke: currentColor; stroke-width: 12; stroke-opacity: 0; pointer-events: stroke; }
+.movie-chart-other-g:hover .movie-chart-other { stroke-width: 2.6; }
+.movie-chart-dot { fill: var(--accent-gold); }
+.movie-chart-dot.is-last { stroke: var(--bg-main); stroke-width: 2; }
+.movie-chart-point-label {
+    fill: var(--text-primary);
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: var(--font-num), sans-serif;
+    stroke: var(--bg-main);
+    stroke-width: 4px;
+    paint-order: stroke fill;
+    stroke-linejoin: round;
+}
+.movie-chart-guide { stroke: #fff; stroke-width: 1; opacity: .09; }
+.movie-chart-baseline { stroke: #fff; stroke-width: 1; opacity: .25; }
+.movie-chart-axis,
+.movie-chart-guide-label { fill: var(--text-secondary); font-size: 10.5px; font-family: var(--font-num), sans-serif; }
+.movie-chart-hits { position: absolute; inset: 0; }
+.movie-chart-hit { position: absolute; top: 0; bottom: 0; width: 24px; margin-left: -12px; padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 1; }
+.movie-chart-vline { display: none; position: absolute; left: 50%; top: 10%; bottom: 15%; border-left: 1px dashed var(--hit-color, var(--accent-gold)); opacity: .8; pointer-events: none; }
+.movie-chart-tip {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: var(--hit-top, 40%);
+    transform: translate(-50%, calc(-100% - 12px));
+    width: max-content;
+    max-width: min(280px, 60vw);
+    padding: 8px 12px;
+    background: #2a2a2e;
+    border-radius: 6px;
+    color: #fff;
+    text-align: left;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+    pointer-events: none;
+    z-index: 3;
+}
+.movie-chart-hit.is-start .movie-chart-tip { left: 0; transform: translate(0, calc(-100% - 12px)); }
+.movie-chart-hit.is-end .movie-chart-tip { left: auto; right: 0; transform: translate(0, calc(-100% - 12px)); }
+.movie-chart-tip strong { display: block; font-size: .78rem; font-weight: 500; color: #d4d4d8; margin-bottom: 2px; }
+.movie-chart-tip span { display: block; font-size: .92rem; font-weight: 700; }
+.movie-chart-hit:hover,
+.movie-chart-hit:focus { z-index: 4; outline: none; }
+.movie-chart-hit:hover .movie-chart-vline,
+.movie-chart-hit:focus .movie-chart-vline,
+.movie-chart-hit:hover .movie-chart-tip,
+.movie-chart-hit:focus .movie-chart-tip { display: block; }
+.movie-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; }
+.movie-chart-key { color: var(--text-secondary); font-size: .8rem; display: inline-flex; align-items: center; gap: 6px; }
+.movie-chart-key::before { content: ""; width: 16px; height: 3px; background: var(--swatch, rgba(255, 255, 255, .3)); border-radius: 2px; }
+.movie-chart-key.is-self { color: var(--text-primary); font-weight: 700; }
+.movie-chart-key.is-self::before { background: var(--accent-gold); }
+.movie-section p.movie-chart-caption { font-size: .78rem; margin-top: 8px; }
+
+/* 線は、グラフが画面に入ってくるのに合わせて一度だけ描かれる。対応していないブラウザでは最初から全部見える */
+@media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+        .movie-chart-line { stroke-dasharray: 1; animation: movie-chart-draw linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+        @keyframes movie-chart-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+    }
+}
+
+.movie-milestones { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0 0; padding: 0; font-size: .92rem; color: #d4d4d8; }
+.movie-milestones strong { font-family: var(--font-num), var(--font-body); font-size: 1.25rem; color: var(--text-primary); margin-right: 8px; }
+
+.movie-records { margin-top: 18px; }
+.movie-records summary,
+.movie-forecast-details summary { width: fit-content; cursor: pointer; font-size: .88rem; color: #d4d4d8; padding: 6px 0; }
+.movie-records summary:hover,
+.movie-forecast-details summary:hover { color: var(--text-primary); }
+.movie-chart-table-wrap { margin-top: 8px; max-height: 420px; overflow: auto; }
+.movie-chart-table { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.movie-chart-table caption { caption-side: bottom; text-align: left; color: var(--text-secondary); font-size: .78rem; padding: 10px 0 0; }
+.movie-chart-table th,
+.movie-chart-table td { padding: 9px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--glass-border); }
+.movie-chart-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-main); color: var(--text-secondary); font-size: .75rem; font-weight: 500; }
+.movie-chart-table tbody th { font-weight: 500; font-family: var(--font-num), var(--font-body); }
+.movie-chart-table td { font-family: var(--font-num), var(--font-body); color: var(--text-secondary); }
+.movie-chart-table thead th:nth-child(3),
+.movie-chart-table .is-amount { text-align: right; }
+.movie-chart-table .is-amount { color: var(--text-primary); }
+.movie-chart-table .is-delta { width: 38%; }
+.movie-chart-table .is-delta.is-up { color: var(--up); }
+.movie-chart-bar { display: block; height: 4px; margin-top: 4px; border-radius: 0 2px 2px 0; background: currentColor; opacity: .7; }
+
+/* --- 最終興行収入の予想（試算） --- */
+.movie-section p.movie-forecast-headline { font-size: clamp(1.15rem, 3.4vw, 1.6rem); font-weight: 700; line-height: 1.5; color: var(--text-primary); text-wrap: balance; }
+.movie-section p.movie-forecast-note { font-size: .82rem; margin-top: 10px; }
+.movie-forecast a { color: var(--accent-blue); }
+.movie-forecast-details { font-size: .85rem; color: var(--text-secondary); margin-top: 10px; }
+.movie-forecast-points { padding-left: 1.2rem; margin: 8px 0 0; line-height: 1.7; }
+.movie-forecast-points ul { padding-left: 1.2rem; margin: 2px 0 4px; }
+.movie-trend { margin: 16px 0 0; }
+.movie-trend-svg { max-width: 440px; }
+.movie-trend-chart { width: 100%; height: auto; display: block; }
+.movie-trend-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 4px 0 0; font-size: .85rem; color: var(--text-secondary); }
+.movie-trend-key { display: inline-block; width: 18px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2.5px solid var(--accent-gold); }
+.movie-trend-key.is-forecast { height: 10px; border-top: 2px dashed var(--accent-gold); background: rgba(255, 215, 0, .2); }
+
+/* --- 関連作品 --- */
+.movie-series-link { margin: 60px 0 0; font-size: .95rem; color: var(--text-secondary); }
+.movie-series-link + .movie-series-link { margin-top: 4px; }
+.movie-series-link a { color: var(--text-primary); font-weight: 700; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .35); text-underline-offset: .25em; }
+.movie-series-link + .movie-related { margin-top: 20px; }
+.movie-related-list { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px 14px; margin: 0; padding: 0; }
+.movie-related-list a { display: block; color: var(--text-primary); text-decoration: none; }
+.movie-related-title { display: block; margin-top: 8px; font-size: .85rem; line-height: 1.45; overflow-wrap: anywhere; }
+.movie-related-list a:hover .movie-related-title { text-decoration: underline; text-underline-offset: .2em; }
+.movie-related-revenue { display: block; margin-top: 2px; font-family: var(--font-num), var(--font-body); font-size: .88rem; color: var(--text-secondary); }
+
+.movie-back-link { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 56px; }
+.movie-back-link a { padding: 10px 18px; border-radius: 999px; background: var(--step-bg); color: var(--text-primary); font-size: .88rem; text-decoration: none; }
+.movie-back-link a:hover { background: #2a2a2e; }
+
+@media (min-width: 721px) {
+    /* 予想は、左に結論・右にグラフ */
+    .movie-forecast:has(.movie-trend) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 420px;
+        grid-template-areas: "title chart" "headline chart" "note chart" "details details";
+        grid-template-rows: auto auto 1fr auto;
+        column-gap: 40px;
+    }
+    .movie-forecast h2 { grid-area: title; }
+    .movie-forecast-headline { grid-area: headline; }
+    .movie-forecast-note { grid-area: note; }
+    .movie-forecast-details { grid-area: details; }
+    .movie-forecast .movie-trend { grid-area: chart; margin: 0; }
+}
+
+@media (max-width: 720px) {
+    .movie-page .movie-page-main { padding: 14px 16px 0; }
+    .movie-breadcrumb { margin-bottom: 14px; }
+    .movie-hero { grid-template-columns: 104px minmax(0, 1fr); grid-template-areas: "poster body" "stats stats"; column-gap: 16px; row-gap: 18px; }
+    .movie-hero-body { align-self: center; padding: 0; }
+    .movie-original-title { font-size: .8rem; }
+    .movie-hero-stats { gap: 14px 24px; }
+    .movie-hero-stats > div:nth-child(1) dd { font-size: 1.3rem; }
+    .movie-hero-stats > div:nth-child(2) dd { font-size: clamp(3.1rem, 17vw, 5.4rem); }
+    .movie-hero-stats dd { font-size: 1rem; }
+    .movie-section,
+    .movie-series-link { margin-top: 48px; }
+    .movie-step.is-far { display: none; }
+    .movie-step-block { padding: 10px 6px calc(12px + var(--step) * 14px); }
+    .movie-step-title { font-size: .75rem; }
+    .movie-step-revenue { font-size: .88rem; }
+    .movie-step-gap { font-size: .7rem; }
+    .movie-chart-table th,
+    .movie-chart-table td { padding: 8px 6px; }
+    .movie-chart-table .is-delta { width: 30%; }
+    .movie-related-list { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 10px; }
+    .movie-related-title { font-size: .78rem; }
+}
+@media (max-width: 600px) {
+    .movie-chart-frame.is-wide { display: none; }
+    .movie-chart-frame.is-narrow { display: block; }
+}

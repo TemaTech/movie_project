@@ -270,7 +270,6 @@ class BrandExportTest extends TestCase
         ], true, sys_get_temp_dir(), []);
 
         $this->assertStringContainsString('ブランド: <a href="/series/brand/pixar/">ピクサー</a>', $html);
-        $this->assertStringContainsString('ブランドページ', $html);
     }
 
     public function test_non_ranking_and_unknown_films_are_not_added_to_brands(): void

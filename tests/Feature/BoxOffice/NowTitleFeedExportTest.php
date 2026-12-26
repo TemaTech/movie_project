@@ -66,11 +66,74 @@ class NowTitleFeedExportTest extends TestCase
         $this->assertStringStartsWith('【12月6日更新】', $meta['description']);
     }
 
-    public function test_now_global_page_keeps_its_title(): void
+    public function test_now_global_page_title_and_description_use_the_data_date_like_the_japan_page(): void
     {
-        $meta = $this->invoke('indexMeta', '/now/global/', [], null, $this->nowPayload('2026-12-04T22:30:00+00:00'));
+        Carbon::setTestNow(Carbon::parse('2026-12-06T10:00:00+09:00'));
+        $payload = ['disclaimer' => '世界の興行収入は集計サイトの更新ベースです。'] + $this->nowPayload('2026-12-04T22:30:00+00:00');
+        $html = $this->invoke('indexHtml', '/now/global/', [], null, $payload);
 
-        $this->assertSame('公開中映画の興行収入の勢い（世界） | MUBIRAN', $meta['title']);
+        $title = '最新 映画興行収入ランキング（世界・公開中）｜12月5日更新';
+        $this->assertStringContainsString('<title>'.$title.'</title>', $html);
+        $this->assertStringContainsString('<meta property="og:title" content="'.$title.'">', $html);
+        $this->assertStringContainsString('<meta name="twitter:title" content="'.$title.'">', $html);
+
+        $description = $this->metaContent($html, 'name="description"');
+        $this->assertSame($description, $this->metaContent($html, 'property="og:description"'));
+        $this->assertSame($description, $this->metaContent($html, 'name="twitter:description"'));
+        $this->assertStringStartsWith('【12月5日更新】', $description);
+        foreach (['最新', '世界', '公開中', '興行収入ランキング'] as $word) {
+            $this->assertStringContainsString($word, $description);
+        }
+        $this->assertStringNotContainsString('配給会社', $description);
+        $length = mb_strlen($description);
+        $this->assertGreaterThanOrEqual(110, $length);
+        $this->assertLessThanOrEqual(130, $length);
+
+        $this->assertStringContainsString('"name":"最新 映画興行収入ランキング（世界・公開中）"', $html);
+        $this->assertStringContainsString('<h1 class="page-title now-page-title">公開中映画の勢い（世界）</h1>', $html);
+        $this->assertStringContainsString('<link rel="canonical" href="https://mubiran.com/now/global/">', $html);
+    }
+
+    public function test_now_global_page_without_data_date_falls_back_to_the_build_date(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-05T16:00:00+00:00'));
+        $meta = $this->invoke('indexMeta', '/now/global/', [], null, $this->nowPayload(null));
+
+        $this->assertSame('最新 映画興行収入ランキング（世界・公開中）｜12月6日更新', $meta['title']);
+    }
+
+    public function test_now_pages_show_the_disclaimer_of_their_own_region(): void
+    {
+        $global = $this->invoke('nowPayload', ['board' => [], 'today' => [], 'milestones' => []], '2026-12-04T22:30:00+00:00', true);
+        $japan = $this->invoke('nowPayload', ['board' => [], 'today' => [], 'milestones' => []], null);
+
+        $this->assertSame('2026-12-04T22:30:00+00:00', $global['updatedAt']);
+        $this->assertStringStartsWith('世界の興行収入は集計サイト', $global['disclaimer']);
+        $this->assertStringNotContainsString('日本', $global['disclaimer']);
+        $this->assertStringStartsWith('日本の興行収入は配給会社', $japan['disclaimer']);
+
+        $globalHtml = $this->invoke('indexHtml', '/now/global/', [], null, $global);
+        $this->assertStringContainsString('<p class="now-disclaimer">'.$global['disclaimer'].'</p>', $globalHtml);
+        $this->assertStringNotContainsString('日本の興行収入は配給会社の発表ベースです', $globalHtml);
+        // データが無くても世界のページには世界の注記を出す
+        $this->assertStringContainsString($global['disclaimer'], $this->invoke('indexHtml', '/now/global/'));
+    }
+
+    public function test_now_playing_json_carries_the_global_title_and_disclaimer(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-06T10:00:00+09:00'));
+        // 更新日時の読み出しに作品テーブルを使う（中身は空でよい）
+        $this->artisan('migrate', ['--force' => true])->assertSuccessful();
+        $dir = $this->makeOutputDir();
+        mkdir($dir.'/data');
+        $insights = ['board' => [], 'today' => [], 'milestones' => []];
+        $this->invoke('exportNowPlaying', $dir, [], [], $insights, $insights, '2026-12-04T22:30:00+00:00', '2026-12-03T22:30:00+00:00');
+
+        $json = json_decode((string) file_get_contents($dir.'/data/now-playing.json'), true);
+        $this->assertSame('最新 映画興行収入ランキング（日本・公開中）｜12月5日更新', $json['japanSeoTitle']);
+        $this->assertSame('最新 映画興行収入ランキング（世界・公開中）｜12月4日更新', $json['globalSeoTitle']);
+        $this->assertStringStartsWith('日本の興行収入は配給会社', $json['disclaimer']);
+        $this->assertStringStartsWith('世界の興行収入は集計サイト', $json['global']['disclaimer']);
     }
 
     public function test_now_updated_at_prefers_the_latest_gross_increase_of_now_playing_movies(): void
@@ -101,7 +164,7 @@ class NowTitleFeedExportTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
         $dir = $this->makeOutputDir();
         $this->writePage($dir, '/now/', '最新 映画興行収入ランキング（日本・公開中）｜12月5日更新', '公開中の説明');
-        $this->writePage($dir, '/now/global/', '公開中映画の興行収入の勢い（世界） | MUBIRAN', '世界の説明');
+        $this->writePage($dir, '/now/global/', '最新 映画興行収入ランキング（世界・公開中）｜12月4日更新', '世界の説明');
         $this->writePage($dir, '/movies/jp-tmdb-1/', '作品A &amp; B（日本）| MUBIRAN', '作品Aの説明');
         $this->writePage($dir, '/movies/jp-tmdb-3/', '薄い作品 | MUBIRAN', '薄い', 'noindex, follow');
         $this->writePage($dir, '/movies/jp-tmdb-4/', '別URL作品 | MUBIRAN', '別', 'index, follow', 'https://mubiran.com/movies/other/');
@@ -214,7 +277,7 @@ class NowTitleFeedExportTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-12-05T12:00:00+09:00'));
         $dir = $this->makeOutputDir();
         $this->writePage($dir, '/now/', '最新 映画興行収入ランキング（日本・公開中）｜12月5日更新', '公開中の説明');
-        $this->writePage($dir, '/now/global/', '公開中映画の興行収入の勢い（世界） | MUBIRAN', '世界の説明');
+        $this->writePage($dir, '/now/global/', '最新 映画興行収入ランキング（世界・公開中）｜12月4日更新', '世界の説明');
         $this->writePage($dir, '/movies/jp-tmdb-1/', '作品A | MUBIRAN', '作品Aの説明');
         $this->writePage($dir, '/series/conan/', 'コナン | MUBIRAN', 'コナンの説明');
 

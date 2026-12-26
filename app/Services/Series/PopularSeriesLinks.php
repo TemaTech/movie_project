@@ -80,7 +80,8 @@ class PopularSeriesLinks
 
     /**
      * 日本のシリーズ名は Wikipedia の日本語名をそのまま使う。
-     * 世界のシリーズ名は TMDB コレクション名で、日本語訳が無い（かなを含まない）ものは選ばない。
+     * 世界のシリーズ名は TMDB コレクション名（日本語訳が無いものは WorldSeriesNames の表示名）で、
+     * それでもかなを含まない（英語などのままの）ものは選ばない。
      *
      * @param  array<string, mixed>  $series
      * @param  array<string, mixed>  $catalog

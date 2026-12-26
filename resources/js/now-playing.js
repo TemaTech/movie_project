@@ -273,7 +273,7 @@ export function renderNowPlaying(data, state) {
         ${emptyBoard}
         ${waitingSection}
         ${timelineSection(bucket)}
-        <p class="now-disclaimer">${escapeHtml(data.disclaimer || '')}</p>
+        <p class="now-disclaimer">${escapeHtml(bucket.disclaimer || data.disclaimer || '')}</p>
     </div>`;
 }
 

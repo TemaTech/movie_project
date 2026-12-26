@@ -140,8 +140,9 @@ class PopularSeriesExportTest extends TestCase
             $this->film('tmdb-672', 672, 'ハリー・ポッターと秘密の部屋', 879_000_000, 30, 1241, 'ハリー・ポッター コレクション'),
             $this->film('tmdb-11', 11, 'スター・ウォーズ', 775_000_000, 60, 10, 'スター・ウォーズ シリーズ'),
             $this->film('tmdb-1891', 1891, '帝国の逆襲', 547_000_000, 120, 10, 'スター・ウォーズ シリーズ'),
-            $this->film('tmdb-8966', 8966, 'トワイライト～初恋～', 3_000_000_000, 5, 33514, 'Twilight Collection'),
-            $this->film('tmdb-8967', 8967, 'ニュームーン', 2_000_000_000, 6, 33514, 'Twilight Collection'),
+            // 日本語の表示名（WorldSeriesNames）が無い英語のコレクション名は選ばない
+            $this->film('tmdb-8966', 8966, '英語名だけの作品1', 3_000_000_000, 5, 990001, 'Untranslated Collection'),
+            $this->film('tmdb-8967', 8967, '英語名だけの作品2', 2_000_000_000, 6, 990001, 'Untranslated Collection'),
         ];
     }
 

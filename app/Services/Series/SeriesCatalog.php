@@ -96,8 +96,10 @@ class SeriesCatalog
         foreach ($byCollection as $collection) {
             $films = self::sortFilmsByBoxOffice(self::dedupeFilms($collection['films'] ?? []));
 
+            // URL は TMDB の名前から作ったまま。表示名だけ日本語にする。
             $slug = SeriesSlug::unique((string) $collection['name'], $usedSlugs, (int) $collection['id']);
             $usedSlugs[] = $slug;
+            $displayName = WorldSeriesNames::display((int) $collection['id'], (string) $collection['name']);
             $total = 0;
             $known = 0;
             $rows = [];
@@ -139,7 +141,7 @@ class SeriesCatalog
                 if (! empty($film['id'])) {
                     $movieLinks[(string) $film['id']] = [
                         'href' => '/series/global/'.$slug.'/',
-                        'name' => (string) $collection['name'],
+                        'name' => $displayName,
                     ];
                 }
             }
@@ -151,7 +153,7 @@ class SeriesCatalog
             $totalUsd = $total > 0 ? $total : null;
             $built[] = [
                 'slug' => $slug,
-                'name' => $collection['name'],
+                'name' => $displayName,
                 'path' => '/series/global/'.$slug.'/',
                 'region' => 'global',
                 'collectionId' => $collection['id'],

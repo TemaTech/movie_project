@@ -22,8 +22,10 @@ const app = document.querySelector('#app');
 let siteData = null;
 let nowPlayingData = null;
 let nowPlayingRequest = null;
-// /now/ の <title> は日付入りでビルド時に書き出す（ExportStaticSite::nowJapanSeoTitle）。クライアントで上書きしない。
-const initialNowJapanTitle = (window.location.pathname.replace(/\/+$/, '') === '/now') ? document.title : '';
+// /now/ と /now/global/ の <title> は日付入りでビルド時に書き出す（ExportStaticSite::nowJapanSeoTitle・nowGlobalSeoTitle）。クライアントで上書きしない。
+const initialPath = window.location.pathname.replace(/\/+$/, '');
+const initialNowJapanTitle = initialPath === '/now' ? document.title : '';
+const initialNowGlobalTitle = initialPath === '/now/global' ? document.title : '';
 const newsCatalog = new Map();
 
 const defaultState = () => ({
@@ -456,7 +458,12 @@ function titleLine(movie) {
 
 function documentTitle() {
     if (state.view === 'now') {
-        if (state.region === 'global') return '公開中映画の興行収入の勢い（世界） | MUBIRAN';
+        // ExportStaticSite::nowGlobalSeoTitle と揃える
+        if (state.region === 'global') {
+            return nowPlayingData?.globalSeoTitle
+                || initialNowGlobalTitle
+                || '最新 映画興行収入ランキング（世界・公開中）';
+        }
         return nowPlayingData?.japanSeoTitle
             || initialNowJapanTitle
             || '最新 映画興行収入ランキング（日本・公開中）';
@@ -562,12 +569,21 @@ const popularSeriesData = (() => {
     }
 })();
 
+// 日本語のパスを、書き出した HTML（UrlPath::encodeInternalHrefs）と同じパーセントエンコード表記にする。
+function encodedPath(path) {
+    try {
+        return encodeURI(decodeURI(path));
+    } catch {
+        return path;
+    }
+}
+
 // ExportStaticSite::popularSeriesHtml と同じマークアップ
 function popularSeriesHtml(isJapan) {
     const links = (popularSeriesData[isJapan ? 'japan' : 'global'] || [])
         .filter((link) => link && typeof link.href === 'string' && link.href.startsWith('/series/') && link.name);
     if (!links.length) return '';
-    const items = links.map((link) => `<a href="${escapeHtml(link.href)}">${escapeHtml(link.name)}</a>`).join(' · ');
+    const items = links.map((link) => `<a href="${escapeHtml(encodedPath(link.href))}">${escapeHtml(link.name)}</a>`).join(' · ');
     const allHref = isJapan ? '/series/' : '/series/global/';
     return `<nav class="popular-series" aria-label="人気のシリーズ・ブランド">
         <h2 class="popular-series-title">人気のシリーズ・ブランド</h2>

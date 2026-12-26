@@ -23,6 +23,7 @@ use App\Services\Series\PopularSeriesLinks;
 use App\Services\Series\RelatedMovies;
 use App\Services\Series\SeriesCatalog;
 use App\Services\Site\InternalLinkChecker;
+use App\Services\Site\UrlPath;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
@@ -212,7 +213,7 @@ class ExportStaticSite extends Command
         $moviesById = $this->moviesById($global, $japan, $boardOnly);
         $nowJapanUpdatedAt = $this->nowUpdatedAt($japanInsights, $moviesById, $japanLastUpdated);
         $nowGlobalUpdatedAt = $this->nowUpdatedAt($globalInsights, $moviesById, $globalLastUpdated);
-        $this->exportNowPlaying($output, $global, $japan, $globalInsights, $japanInsights, $nowJapanUpdatedAt);
+        $this->exportNowPlaying($output, $global, $japan, $globalInsights, $japanInsights, $nowJapanUpdatedAt, $nowGlobalUpdatedAt);
         $knownIds = $this->knownMovieIds($global, $japan, $boardOnly);
         foreach ($japanSeries['extraMovies'] as $extra) {
             $id = (string) ($extra['id'] ?? '');
@@ -255,7 +256,7 @@ class ExportStaticSite extends Command
         $this->exportBrandPages($output, $japanBrands, $worldBrands);
         $this->exportBrandPages($output, $worldBrands, $japanBrands);
         $this->exportTrustPages($output);
-        $this->exportNowPage($output, $globalInsights, $japanInsights, $nowJapanUpdatedAt);
+        $this->exportNowPage($output, $globalInsights, $japanInsights, $nowJapanUpdatedAt, $nowGlobalUpdatedAt);
         $this->exportJapanRankingPage($output, $japan, $japanLastUpdated);
         $this->exportFeed(
             $output,
@@ -285,6 +286,8 @@ class ExportStaticSite extends Command
             ),
         );
         File::put($output.'/index.html', $this->indexHtml('/', $global, $globalLastUpdated));
+        // HTML 内の日本語のサイト内リンクも、sitemap・canonical と同じパーセントエンコード表記にそろえる。
+        UrlPath::encodeInternalHrefsInDirectory($output);
 
         $moviePageCount = count($global) + count($japan) + count($boardOnly) + count($globalExtras) + count($japanSeries['extraMovies']);
         $this->info("Static site exported to {$output}");
@@ -1061,12 +1064,13 @@ TXT;
         return $extra;
     }
 
-    private function exportNowPlaying(string $output, array $global, array $japan, array $globalInsights, array $japanInsights, ?string $nowJapanUpdatedAt = null): void
+    private function exportNowPlaying(string $output, array $global, array $japan, array $globalInsights, array $japanInsights, ?string $nowJapanUpdatedAt = null, ?string $nowGlobalUpdatedAt = null): void
     {
         File::put($output.'/data/now-playing.json', json_encode([
             'generatedAt' => now('Asia/Tokyo')->toIso8601String(),
             'disclaimer' => $this->nowDisclaimer(),
             'japanSeoTitle' => $this->nowJapanSeoTitle($nowJapanUpdatedAt),
+            'globalSeoTitle' => $this->nowGlobalSeoTitle($nowGlobalUpdatedAt),
             'japanLastUpdated' => $this->maxLastUpdated(JapaneseMovie::class),
             'globalLastUpdated' => $this->maxLastUpdated(GlobalMovie::class),
             'japan' => [
@@ -1078,6 +1082,7 @@ TXT;
                 'board' => $globalInsights['board'],
                 'today' => $globalInsights['today'],
                 'milestones' => $globalInsights['milestones'],
+                'disclaimer' => $this->nowDisclaimer(true),
             ],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
     }
@@ -1288,16 +1293,7 @@ XML);
      */
     private function encodeUrlPath(string $url): string
     {
-        if (! preg_match('#^([A-Za-z][A-Za-z0-9+.\-]*://[^/?\#]*)?([^?\#]*)(.*)$#s', $url, $m)) {
-            return $url;
-        }
-        $path = (string) preg_replace_callback(
-            "/%(?![0-9A-Fa-f]{2})|[^A-Za-z0-9\\-._~!$&'()*+,;=:@\\/%]/",
-            fn (array $match): string => rawurlencode($match[0]),
-            $m[2],
-        );
-
-        return $m[1].$path.$m[3];
+        return UrlPath::encode($url);
     }
 
     /**
@@ -1342,11 +1338,11 @@ XML);
      * @param  array<string, mixed>  $globalInsights
      * @param  array<string, mixed>  $japanInsights
      */
-    private function exportNowPage(string $output, array $globalInsights, array $japanInsights, ?string $nowJapanUpdatedAt = null): void
+    private function exportNowPage(string $output, array $globalInsights, array $japanInsights, ?string $nowJapanUpdatedAt = null, ?string $nowGlobalUpdatedAt = null): void
     {
         File::ensureDirectoryExists($output.'/now/global');
         File::put($output.'/now/index.html', $this->indexHtml('/now/', [], null, $this->nowPayload($japanInsights, $nowJapanUpdatedAt)));
-        File::put($output.'/now/global/index.html', $this->indexHtml('/now/global/', [], null, $this->nowPayload($globalInsights)));
+        File::put($output.'/now/global/index.html', $this->indexHtml('/now/global/', [], null, $this->nowPayload($globalInsights, $nowGlobalUpdatedAt, true)));
     }
 
     /**
@@ -4033,22 +4029,24 @@ HTML;
         return '/movies/'.$sibling.'/';
     }
 
-    private function nowDisclaimer(): string
+    private function nowDisclaimer(bool $isGlobal = false): string
     {
-        return '日本の興行収入は配給会社の発表ベースです。数字は毎日は動きません。伸びは前回の発表との差です。';
+        return $isGlobal
+            ? '世界の興行収入は集計サイトの更新ベースです。伸びは前回の更新との差です。'
+            : '日本の興行収入は配給会社の発表ベースです。数字は毎日は動きません。伸びは前回の発表との差です。';
     }
 
     /**
      * @param  array<string, mixed>  $insights
      * @return array{board: list<array<string, mixed>>, today: list<array<string, mixed>>, milestones: list<array<string, mixed>>, disclaimer: string}
      */
-    private function nowPayload(array $insights, ?string $updatedAt = null): array
+    private function nowPayload(array $insights, ?string $updatedAt = null, bool $isGlobal = false): array
     {
         return [
             'board' => is_array($insights['board'] ?? null) ? $insights['board'] : [],
             'today' => is_array($insights['today'] ?? null) ? $insights['today'] : [],
             'milestones' => is_array($insights['milestones'] ?? null) ? $insights['milestones'] : [],
-            'disclaimer' => $this->nowDisclaimer(),
+            'disclaimer' => $this->nowDisclaimer($isGlobal),
             'updatedAt' => $updatedAt,
         ];
     }
@@ -4100,6 +4098,23 @@ HTML;
         $date = $this->nowUpdatedDateLabel($updatedAt);
 
         return '【'.$date.'】日本で公開中の映画の最新興行収入ランキング。週末興行など配給会社の発表をもとに、累計興収と前回発表からの伸び、1日あたりのペース、10億円・100億円などの節目到達をまとめ、作品ごとの推移グラフとあわせて毎日チェックできます。';
+    }
+
+    private function nowGlobalSeoName(): string
+    {
+        return '最新 映画興行収入ランキング（世界・公開中）';
+    }
+
+    private function nowGlobalSeoTitle(?string $updatedAt): string
+    {
+        return $this->nowGlobalSeoName().'｜'.$this->nowUpdatedDateLabel($updatedAt);
+    }
+
+    private function nowGlobalSeoDescription(?string $updatedAt): string
+    {
+        $date = $this->nowUpdatedDateLabel($updatedAt);
+
+        return '【'.$date.'】世界で公開中の映画の最新興行収入ランキング。集計サイトの世界興収をもとに、累計興収と前回更新からの伸び、1日あたりのペース、10億ドルなどの節目到達や歴代順位の変化をまとめ、話題作の勢いを毎日チェックできます。';
     }
 
     /**
@@ -4205,6 +4220,7 @@ HTML;
             .'<ol class="ranking-static-list">'."\n".$items.'</ol>'
             .$this->rankingSourceNoteHtml($isJapan, $updatedAt)
             .'<p class="ranking-static-switch"><a href="'.$this->h($otherHref).'">'.$this->h($otherLabel).'</a>'
+            .' · <a href="'.($isJapan ? '/now/' : '/now/global/').'">公開中の興行収入</a>'
             .' · <a href="/series/">シリーズ興行収入</a></p>'
             .$this->popularSeriesHtml($isJapan)
             .'</main>';
@@ -4339,7 +4355,7 @@ HTML;
                 .'</ul></section>';
         }
         $sections .= $this->nowTimelineHtml($payload);
-        $sections .= '<p class="now-disclaimer">'.$this->h((string) ($payload['disclaimer'] ?? $this->nowDisclaimer())).'</p>';
+        $sections .= '<p class="now-disclaimer">'.$this->h((string) ($payload['disclaimer'] ?? $this->nowDisclaimer($isGlobal))).'</p>';
 
         return '<main class="container now-static">'
             .'<h1 class="page-title now-page-title">'.$this->h($heading).'</h1>'
@@ -4694,7 +4710,7 @@ HTML;
         $json = json_encode([
             '@context' => 'https://schema.org',
             '@type' => 'ItemList',
-            'name' => $isGlobal ? '公開中映画の勢い（世界）' : $this->nowJapanSeoName(),
+            'name' => $isGlobal ? $this->nowGlobalSeoName() : $this->nowJapanSeoName(),
             'itemListElement' => $elements,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
 
@@ -4714,11 +4730,12 @@ HTML;
         $isNow = str_starts_with($path, '/now');
         $isJapanRanking = $path === '/japan' || $path === '/japan/';
         $isRanking = ! $isNow && ($path === '/' || $isJapanRanking);
-        $nowPayload ??= ['board' => [], 'today' => [], 'milestones' => [], 'disclaimer' => $this->nowDisclaimer()];
+        $nowPayload ??= ['board' => [], 'today' => [], 'milestones' => [], 'disclaimer' => $this->nowDisclaimer($isNowGlobal)];
 
         if ($isNowGlobal) {
-            $title = '公開中映画の興行収入の勢い（世界） | MUBIRAN';
-            $description = '世界で公開中の映画がどれくらいのペースで興行収入を伸ばしているかを追跡。前回発表からの伸び、1日あたりのペース、マイルストーン到達を毎日確認できます。';
+            $nowUpdatedAt = is_string($nowPayload['updatedAt'] ?? null) ? $nowPayload['updatedAt'] : null;
+            $title = $this->nowGlobalSeoTitle($nowUpdatedAt);
+            $description = $this->nowGlobalSeoDescription($nowUpdatedAt);
         } elseif ($isNow) {
             $nowUpdatedAt = is_string($nowPayload['updatedAt'] ?? null) ? $nowPayload['updatedAt'] : null;
             $title = $this->nowJapanSeoTitle($nowUpdatedAt);

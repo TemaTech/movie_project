@@ -608,11 +608,11 @@ class MoviePageHistoryTest extends TestCase
     {
         $command = $this->app->make(ExportStaticSite::class);
 
-        $this->assertSame('', $this->invoke($command, 'heroGrowthRow', ['momentum' => ['deltaLabel' => '+0.00億ドル', 'daysSincePrev' => 15]]));
-        $this->assertSame('', $this->invoke($command, 'heroGrowthRow', []));
+        $this->assertSame('', $this->invoke($command, 'heroGrowthRow', ['isActive' => true, 'momentum' => ['deltaLabel' => '+0.00億ドル', 'daysSincePrev' => 15]]));
+        $this->assertSame('', $this->invoke($command, 'heroGrowthRow', ['isActive' => false, 'momentum' => ['deltaLabel' => '+0.1億円', 'daysSincePrev' => 87]]));
         $this->assertStringContainsString(
             '+0.71億ドル<small>前回の発表から1日で</small><small>1週間で3位上昇</small>',
-            $this->invoke($command, 'heroGrowthRow', ['momentum' => ['deltaLabel' => '+0.71億ドル', 'daysSincePrev' => 1, 'rankDeltaLabel' => '3位上昇']]),
+            $this->invoke($command, 'heroGrowthRow', ['isActive' => true, 'momentum' => ['deltaLabel' => '+0.71億ドル', 'daysSincePrev' => 1, 'rankDeltaLabel' => '3位上昇']]),
         );
     }
 

@@ -3524,8 +3524,8 @@ HTML;
     private function heroGrowthRow(array $movie): string
     {
         $momentum = is_array($movie['momentum'] ?? null) ? $movie['momentum'] : [];
-        // 表示の桁より小さい伸び（+0.00億ドル）は出さない
-        if (empty($momentum['deltaLabel']) || preg_match('/[1-9]/', (string) $momentum['deltaLabel']) !== 1) {
+        // 上映が終わった作品の小さな訂正や、表示の桁より小さい伸び（+0.00億ドル）は出さない
+        if (empty($movie['isActive']) || empty($momentum['deltaLabel']) || preg_match('/[1-9]/', (string) $momentum['deltaLabel']) !== 1) {
             return '';
         }
 

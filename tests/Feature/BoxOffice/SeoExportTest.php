@@ -278,7 +278,7 @@ class SeoExportTest extends TestCase
 
         $this->assertStringContainsString('rel="related"', $html);
         $this->assertStringContainsString('https://mubiran.com/movies/jp-tmdb-19995/', $html);
-        $this->assertStringContainsString('href="/movies/jp-tmdb-19995/" hidden', $html);
+        $this->assertStringContainsString('<a href="/movies/jp-tmdb-19995/">日本ランキングの同作品</a>', $html);
         $this->assertStringContainsString('"sameAs":"https://mubiran.com/movies/jp-tmdb-19995/"', $html);
         $this->assertStringNotContainsString('世界ランキングの同作品', $html);
         $this->assertStringContainsString('日本ランキングの同作品', $html);

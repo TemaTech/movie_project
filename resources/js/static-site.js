@@ -3,6 +3,7 @@ import '../css/movie-modal.css';
 import '../css/ai-analysis.css';
 import '../css/filter-modal.css';
 import '../css/static-site.css';
+import '../css/movie-page.css';
 import { openMovieModal, setUsdJpy } from './static-modal';
 import {
     activeFilterCount,

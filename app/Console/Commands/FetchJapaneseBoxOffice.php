@@ -284,6 +284,8 @@ class FetchJapaneseBoxOffice extends Command
                     // タイトルと他の情報を抽出
                     $titleFound = false;
                     $distributorFound = false;
+                    $countryFound = false;
+                    $isAnime = false;
                     
                     foreach ($lines as $lineIndex => $line) {
                         $line = trim($line);
@@ -304,9 +306,16 @@ class FetchJapaneseBoxOffice extends Command
                             continue;
                         }
                         
-                        // 製作国を抽出（3列目）
-                        if (preg_match('/\|(日本|アメリカ|イギリス|フランス|韓国|中国|香港)/', $line, $countryMatch)) {
+                        // 製作国を抽出（3列目）。後ろの注釈の「日本映画製作者連盟…」で上書きしないよう、国名で始まる最初のセルだけを読む
+                        if (!$countryFound && preg_match('/^\|(?:[^|\[\]{}]*\|)?\s*(日本|アメリカ|イギリス|フランス|韓国|中国|香港)/u', $line, $countryMatch)) {
                             $productionCountry = $countryMatch[1];
+                            $countryFound = true;
+                            continue;
+                        }
+
+                        // 実写・アニメの別を抽出（4列目）
+                        if (preg_match('/^\|(?:[^|\[\]{}]*\|)?\s*(実写|アニメ)\s*$/u', $line, $kindMatch)) {
+                            $isAnime = $kindMatch[1] === 'アニメ';
                             continue;
                         }
                         
@@ -335,6 +344,11 @@ class FetchJapaneseBoxOffice extends Command
                         
                         // 公開年を抽出（6列目）
                         if (preg_match('/\|\s*(?:style="text-align:center"\s*\|\s*)?(\d{4})(?:\s*年)?(?:\s*\||$)/', $line, $yearMatch)) {
+                            $releaseYear = $yearMatch[1] . '-01-01';
+                            continue;
+                        }
+                        // [[1992年の映画|1992]] のようにリンクになっている公開年
+                        if (preg_match('/^\|(?:[^|\[\]{}]*\|)?\s*\[\[(?:[^|\[\]]*\|)?(\d{4})年?\]\]\s*$/u', $line, $yearMatch)) {
                             $releaseYear = $yearMatch[1] . '-01-01';
                             continue;
                         }
@@ -384,6 +398,10 @@ class FetchJapaneseBoxOffice extends Command
                         }
 
                         $genresToSave = !empty($tmdbGenres) ? $tmdbGenres : $wikidataGenres;
+                        // TMDBのジャンルが取れなくても、表の「アニメ」で絞り込みに出るようにする
+                        if ($isAnime && !in_array('アニメーション', $genresToSave, true)) {
+                            array_unshift($genresToSave, 'アニメーション');
+                        }
                         
                         $year = $wikidataReleaseDate ? (int) substr($wikidataReleaseDate, 0, 4) : null;
                         $resolved = $this->history->resolve([

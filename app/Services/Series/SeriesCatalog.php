@@ -813,6 +813,11 @@ class SeriesCatalog
      */
     public static function movieIsIndexable(array $movie): bool
     {
+        // シリーズ表だけにある日本の圏外作品は、金額がシリーズページにも載っている。
+        // 検索エンジンの巡回を主要なページに回すため、ページは残して検索対象から外す。
+        if (str_starts_with((string) ($movie['id'] ?? ''), 'jp-series-') && empty($movie['inRanking'])) {
+            return false;
+        }
         if (array_key_exists('indexable', $movie)) {
             return (bool) $movie['indexable'];
         }
@@ -820,9 +825,7 @@ class SeriesCatalog
             return true;
         }
 
-        $id = (string) ($movie['id'] ?? '');
-        $isExtra = str_starts_with($id, 'jp-series-')
-            || (array_key_exists('inRanking', $movie) && empty($movie['inRanking']));
+        $isExtra = array_key_exists('inRanking', $movie) && empty($movie['inRanking']);
         if (! $isExtra) {
             return true;
         }

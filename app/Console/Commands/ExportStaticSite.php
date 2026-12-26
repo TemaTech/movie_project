@@ -1392,7 +1392,7 @@ XML);
             return '';
         }
 
-        return $html.'<p class="movie-data-note">発表ベースの記録です。チケット料金のインフレは未調整です。</p>';
+        return $html.'<p class="movie-data-note"><span>発表ベースの記録です。</span><span>チケット料金のインフレは未調整です。</span></p>';
     }
 
     /**
@@ -2084,6 +2084,49 @@ XML);
         }
 
         return '<div class="movie-chart-hits">'.$hits.'</div>';
+    }
+
+    /**
+     * グラフを指やマウスでなぞると、いちばん近い発表の吹き出しを出す。点が詰まった所は1つずつ押せないため。
+     * 「公開中と比較」は線が重なるので縦の近さも見る。動かない環境では、点を1つずつ押す今までの操作が残る。
+     */
+    private function chartTraceScript(): string
+    {
+        return <<<'HTML'
+<script>
+document.querySelectorAll('.movie-chart-hits').forEach(function (area) {
+  var hits = Array.prototype.slice.call(area.children);
+  var both = hits.some(function (hit) { return !hit.classList.contains('is-self'); });
+  var active = null;
+  function show(hit) {
+    if (hit === active) return;
+    if (active) active.classList.remove('is-active');
+    active = hit;
+    if (active) active.classList.add('is-active');
+  }
+  function trace(event) {
+    var box = area.getBoundingClientRect();
+    var best = null;
+    var min = Infinity;
+    hits.forEach(function (hit) {
+      var dx = event.clientX - box.left - parseFloat(hit.style.left) / 100 * box.width;
+      var dy = both ? event.clientY - box.top - parseFloat(hit.style.getPropertyValue('--hit-top')) / 100 * box.height : 0;
+      var distance = dx * dx + dy * dy;
+      if (distance < min) { min = distance; best = hit; }
+    });
+    show(best);
+  }
+  area.classList.add('is-traced');
+  area.addEventListener('pointerdown', trace);
+  area.addEventListener('pointermove', trace);
+  area.addEventListener('pointercancel', function () { show(null); });
+  area.addEventListener('pointerleave', function (event) { if (event.pointerType === 'mouse') show(null); });
+  area.addEventListener('focusin', function (event) { show(event.target); });
+  area.addEventListener('focusout', function () { show(null); });
+  document.addEventListener('pointerdown', function (event) { if (!area.contains(event.target)) show(null); });
+});
+</script>
+HTML;
     }
 
     /**
@@ -3542,10 +3585,13 @@ XML);
                 default => $this->relatedIndexes['rankingGlobal'] ?? [],
             },
         ]));
-        if ($siblingPath) {
+        $siblingRow = $siblingPath ? $this->heroSiblingRow($movie, $isJapan, $siblingPath, $knownIds) : '';
+        // 上部に成績ごと出せるときは、同じリンクを下で繰り返さない
+        if ($siblingPath && $siblingRow === '') {
             $backParts[] = '<a href="'.$this->h($siblingPath).'">'.($isJapan ? '世界ランキングの同作品' : '日本ランキングの同作品').'</a>';
         }
         $backHtml = '<nav class="movie-back-link" aria-label="ほかのページ">'.implode('', $backParts).'</nav>';
+        $chartScript = str_contains($historyHtml, 'movie-chart-hits') ? $this->chartTraceScript() : '';
         $relatedLink = $siblingUrl
             ? '<link rel="related" href="'.$this->h($siblingUrl).'">'."\n    "
             : '';
@@ -3607,7 +3653,7 @@ XML);
           <dl class="movie-hero-stats">
             <div><dt>{$eRankLabel}</dt><dd>{$eRankValue}</dd></div>
             <div><dt>興行収入</dt><dd>{$eRevenue}</dd></div>
-            {$growthRow}{$yenRow}{$increasedRow}<div><dt>公開日</dt><dd>{$eReleaseDate}</dd></div>
+            {$growthRow}{$siblingRow}{$yenRow}{$increasedRow}<div><dt>公開日</dt><dd>{$eReleaseDate}</dd></div>
           </dl>
         </div>
         {$historyHtml}
@@ -3622,9 +3668,34 @@ XML);
         {$footerInner}
       </div>
     </footer>
+    {$chartScript}
   </body>
 </html>
 HTML;
+    }
+
+    /**
+     * もう片方のランキング（世界の作品なら日本、日本の作品なら世界）での興収と順位。その作品ページへのリンクにする。
+     * 興収が分からないときは空。圏外のときは興収だけを出す。
+     *
+     * @param  array<string, mixed>  $movie
+     * @param  array<string, true|array<string, mixed>>  $knownIds
+     */
+    private function heroSiblingRow(array $movie, bool $isJapan, string $siblingPath, array $knownIds): string
+    {
+        $info = $knownIds[basename($siblingPath)] ?? null;
+        $revenue = is_array($info) ? trim((string) ($info['revenue'] ?? '')) : '';
+        // 「不明」や「0億円」は成績として出さない
+        if (preg_match('/[1-9]/', $revenue) !== 1) {
+            return '';
+        }
+
+        $rank = is_numeric($info['rank'] ?? null)
+            ? ' <small>'.$this->h(($isJapan ? '世界' : '日本').'ランキング'.$this->formatRankValue($info['rank'])).'</small>'
+            : '';
+
+        return '<div class="movie-hero-sibling"><dt>'.($isJapan ? '世界では' : '日本では').'</dt><dd><a href="'
+            .$this->h($siblingPath).'">'.$this->h($revenue).$rank."</a></dd></div>\n            ";
     }
 
     /**

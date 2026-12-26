@@ -36,12 +36,12 @@
 .movie-hero {
     display: grid;
     grid-template-columns: 236px minmax(0, 1fr);
-    grid-template-areas: "poster body" "poster stats";
-    grid-template-rows: auto 1fr;
+    /* 文字のまとまりを、ポスターの高さの中央に置く */
+    grid-template-areas: "poster ." "poster body" "poster stats" "poster .";
+    grid-template-rows: 1fr auto auto 1fr;
     column-gap: 36px;
-    row-gap: 20px;
 }
-.movie-hero:not(:has(.movie-poster-frame)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "stats"; }
+.movie-hero:not(:has(.movie-poster-frame)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "stats"; grid-template-rows: auto; }
 .movie-poster-frame { grid-area: poster; }
 .movie-poster {
     display: block;
@@ -52,7 +52,7 @@
     border-radius: 6px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
 }
-.movie-hero-body { grid-area: body; min-width: 0; padding-top: 4px; }
+.movie-hero-body { grid-area: body; min-width: 0; }
 .movie-page-title { font-size: clamp(1.2rem, 2.8vw, 1.65rem); font-weight: 700; margin: 0; line-height: 1.4; overflow-wrap: anywhere; text-wrap: balance; }
 .movie-original-title { color: #c4c4c8; font-size: .88rem; margin: 4px 0 0; }
 
@@ -60,16 +60,16 @@
     grid-area: stats;
     display: flex;
     flex-wrap: wrap;
-    align-content: space-between;
     gap: 14px 32px;
-    margin: 0;
+    margin: 20px 0 0;
 }
 .movie-hero-stats dt { color: #b4b4ba; font-size: .78rem; margin: 0 0 2px; }
 .movie-hero-stats dd { font-family: var(--font-num), var(--font-body); font-size: 1.1rem; line-height: 1.3; margin: 0; font-variant-numeric: tabular-nums; }
-/* 1つ目が順位、2つ目が累計。この2つと伸びは1行ずつ使う */
+/* 1つ目が順位、2つ目が累計。この2つと伸び・もう片方のランキングの成績は1行ずつ使う */
 .movie-hero-stats > div:nth-child(1),
 .movie-hero-stats > div:nth-child(2),
-.movie-hero-stats > .movie-hero-growth { flex: 0 0 100%; }
+.movie-hero-stats > .movie-hero-growth,
+.movie-hero-stats > .movie-hero-sibling { flex: 0 0 100%; }
 .movie-hero-stats > div:nth-child(1) { display: flex; align-items: baseline; gap: 10px; }
 .movie-hero-stats > div:nth-child(1) dt { font-size: .95rem; margin: 0; }
 .movie-hero-stats > div:nth-child(1) dd { font-size: 1.5rem; font-weight: 700; }
@@ -87,16 +87,24 @@
 .movie-hero-stats .movie-hero-growth dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .movie-hero-stats .movie-hero-growth dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 1.3rem; font-weight: 700; color: var(--up); }
 .movie-hero-growth small { font-family: var(--font-body); font-size: .82rem; font-weight: 400; color: #d4d4d8; }
+.movie-hero-sibling { display: flex; align-items: baseline; gap: 10px; }
+.movie-hero-stats .movie-hero-sibling dt { font-size: .95rem; margin: 0; }
+.movie-hero-stats .movie-hero-sibling dd { font-size: 1.3rem; font-weight: 700; }
+.movie-hero-sibling a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .35); text-underline-offset: .25em; }
+.movie-hero-sibling a:hover { text-decoration-color: currentColor; }
+.movie-hero-sibling small { display: inline-block; font-family: var(--font-body); font-size: .82rem; font-weight: 400; margin-left: 4px; color: #d4d4d8; }
 
 /* --- 各欄の共通 --- */
 .movie-section { margin: 60px 0 0; }
 /* 日本語を文節の途中で折り返さない（対応していないブラウザでは今までどおり） */
 .movie-section h2,
 .movie-section p,
+.movie-chart-tip,
 .movie-page-title { word-break: auto-phrase; }
 .movie-section h2 { font-size: 1.15rem; font-weight: 700; margin: 0 0 14px; line-height: 1.5; }
 .movie-section p { color: var(--text-secondary); line-height: 1.7; margin: 0; }
 .movie-data-note { color: var(--text-secondary); font-size: .78rem; margin: 14px 0 0; }
+.movie-data-note span { display: inline-block; }
 
 /* --- 順位の階段 --- */
 .movie-section p.movie-race-lead { font-size: clamp(1.15rem, 3.4vw, 1.6rem); font-weight: 700; line-height: 1.5; color: var(--text-primary); text-wrap: balance; }
@@ -225,6 +233,12 @@
 .movie-chart-hit:focus .movie-chart-vline,
 .movie-chart-hit:hover .movie-chart-tip,
 .movie-chart-hit:focus .movie-chart-tip { display: block; }
+/* なぞって選べるとき（chartTraceScript）は、近い点を1つだけ出す。縦のスクロールはそのまま効く */
+.movie-chart-hits.is-traced { cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.is-traced .movie-chart-hit { pointer-events: none; }
+.is-traced .movie-chart-hit.is-active { z-index: 4; }
+.is-traced .movie-chart-hit.is-active .movie-chart-vline,
+.is-traced .movie-chart-hit.is-active .movie-chart-tip { display: block; }
 .movie-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; }
 .movie-chart-key { color: var(--text-secondary); font-size: .8rem; display: inline-flex; align-items: center; gap: 6px; }
 .movie-chart-key::before { content: ""; width: 16px; height: 3px; background: var(--swatch, rgba(255, 255, 255, .3)); border-radius: 2px; }
@@ -296,10 +310,10 @@
 @media (max-width: 720px) {
     .movie-page .movie-page-main { padding: 14px 16px 0; }
     .movie-breadcrumb { margin-bottom: 14px; }
-    .movie-hero { grid-template-columns: 104px minmax(0, 1fr); grid-template-areas: "poster body" "stats stats"; column-gap: 16px; row-gap: 18px; }
-    .movie-hero-body { align-self: center; padding: 0; }
+    .movie-hero { grid-template-columns: 104px minmax(0, 1fr); grid-template-areas: "poster body" "stats stats"; grid-template-rows: auto; column-gap: 16px; }
+    .movie-hero-body { align-self: center; }
     .movie-original-title { font-size: .8rem; }
-    .movie-hero-stats { gap: 14px 24px; }
+    .movie-hero-stats { gap: 14px 24px; margin-top: 18px; }
     .movie-hero-stats > div:nth-child(1) dd { font-size: 1.3rem; }
     .movie-hero-stats > div:nth-child(2) dd { font-size: clamp(3.1rem, 17vw, 5.4rem); }
     .movie-hero-stats dd { font-size: 1rem; }
@@ -308,10 +322,10 @@
     .movie-trend-svg.is-wide { display: none; }
     .movie-trend-svg.is-narrow { display: block; }
     .movie-step.is-far { display: none; }
-    .movie-step-block { padding: 10px 6px calc(12px + var(--step) * 14px); }
+    .movie-step-block { padding: 10px 4px calc(12px + var(--step) * 14px); }
     .movie-step-title { font-size: .75rem; }
     .movie-step-revenue { font-size: .88rem; }
-    .movie-step-gap { font-size: .7rem; }
+    .movie-step-gap { font-size: min(.75rem, 3.2vw); } /* 幅320pxでも「あと0.44億ドル」が枠に入る */
     .movie-chart-table th,
     .movie-chart-table td { padding: 8px 6px; }
     .movie-chart-table .is-delta { width: 30%; }

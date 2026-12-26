@@ -284,6 +284,40 @@ class SeoExportTest extends TestCase
         $this->assertStringContainsString('日本ランキングの同作品', $html);
     }
 
+    public function test_movie_page_shows_the_result_in_the_other_ranking_near_the_top(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $movie = [
+            'id' => 'tmdb-19995',
+            'title' => 'アバター',
+            'revenue' => '29.24億ドル',
+            'revenueYen' => '4386億円',
+            'rank' => 2,
+            'updatedAt' => '2026-10-24T03:00:00+09:00',
+            'posterUrl' => '',
+            'genres' => [],
+        ];
+        $page = fn (array $sibling): string => $this->invoke('moviePageHtml', $movie, false, sys_get_temp_dir(), [
+            'tmdb-19995' => ['revenue' => '29.24億ドル', 'rank' => 2],
+            'jp-tmdb-19995' => $sibling,
+        ]);
+
+        $ranked = $page(['revenue' => '159.0億円', 'rank' => 20]);
+        $this->assertStringContainsString(
+            '<dt>日本では</dt><dd><a href="/movies/jp-tmdb-19995/">159.0億円 <small>日本ランキング第20位</small></a></dd>',
+            $ranked,
+        );
+        $this->assertStringNotContainsString('日本ランキングの同作品', $ranked);
+
+        $unranked = $page(['revenue' => '9.8億円', 'rank' => null]);
+        $this->assertStringContainsString('<dd><a href="/movies/jp-tmdb-19995/">9.8億円</a></dd>', $unranked);
+
+        // 興収が分からないときは、成績の行を出さず下のリンクだけにする
+        $unknown = $page(['revenue' => '不明', 'rank' => null]);
+        $this->assertStringNotContainsString('movie-hero-sibling', $unknown);
+        $this->assertStringContainsString('日本ランキングの同作品', $unknown);
+    }
+
     public function test_japan_movie_page_shows_the_stored_japanese_release_date(): void
     {
         config(['app.url' => 'https://mubiran.com']);

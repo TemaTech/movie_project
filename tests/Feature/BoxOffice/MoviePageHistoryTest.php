@@ -107,7 +107,7 @@ class MoviePageHistoryTest extends TestCase
         }
         $svg = $this->invoke($command, 'trajectorySvg', $dense, true, '2026-08-01');
         preg_match_all(
-            '/<text x="([0-9.]+)" y="226" text-anchor="(?:start|middle|end)" class="movie-chart-axis">([^<]+)/',
+            '/<text x="([0-9.]+)" y="314" text-anchor="(?:start|middle|end)" class="movie-chart-axis">([^<]+)/',
             $svg,
             $axis,
             PREG_SET_ORDER,
@@ -560,7 +560,7 @@ class MoviePageHistoryTest extends TestCase
 
         $this->assertStringContainsString('movie-chart-frame is-wide', $html);
         $this->assertStringContainsString('movie-chart-frame is-narrow', $html);
-        $this->assertStringContainsString('viewBox="0 0 320 230"', $html);
+        $this->assertStringContainsString('viewBox="0 0 320 318"', $html);
         // 片方を display:none にしてもグラデーションが消えないよう、id は別にする
         preg_match_all('/<linearGradient id="([^"]+)"/', $html, $ids);
         $this->assertSame(['chartFill-solo', 'chartFill-solo-narrow'], $ids[1]);
@@ -568,6 +568,40 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString('<strong>50億円</strong>公開9日目に突破', $html);
         $this->assertStringContainsString('class="movie-chart-bar" style="width:100.0%"', $html);
         $this->assertStringContainsString('class="movie-chart-bar" style="width:50.0%"', $html);
+    }
+
+    public function test_pace_bars_show_growth_per_day_between_announcements(): void
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+        $rows = fn (array $points) => $this->invoke($command, 'chartRows', array_map(
+            fn (string $date, int $oku): array => ['at' => $date.'T03:00:00+09:00', 'boxOffice' => $oku * 100_000_000],
+            array_keys($points),
+            array_values($points),
+        ), '2026-08-01', 'day', true);
+        $perDay = fn (array $points): array => array_map(
+            fn (array $pace): float => round($pace['perDay'] / 100_000_000, 2),
+            $this->invoke($command, 'chartPaces', $rows($points)),
+        );
+
+        // 間隔が違っても日数で割る
+        $this->assertSame([5.0, 2.0], $perDay(['2026-08-02' => 10, '2026-08-04' => 20, '2026-08-14' => 40]));
+        // 比べる相手が無いときは出さない
+        $this->assertSame([], $perDay(['2026-08-02' => 10, '2026-08-04' => 20]));
+        // 下方修正から戻っただけの分は数えない
+        $this->assertSame([5.0, 1.0], $perDay(['2026-08-02' => 10, '2026-08-04' => 20, '2026-08-05' => 15, '2026-08-06' => 20, '2026-08-07' => 21]));
+        // 長い推移では1週間以上をまとめ、1日おきの発表だけ跳ね上がらない。半端な終わりは最後の棒に含める
+        $this->assertSame([2.0, 1.0], $perDay([
+            '2026-08-02' => 10, '2026-08-03' => 20, '2026-08-12' => 30, '2026-08-22' => 40, '2026-08-24' => 42,
+        ]));
+
+        $svg = $this->invoke($command, 'trajectorySvg', [
+            ['at' => '2026-08-02T03:00:00+09:00', 'boxOffice' => 1_000_000_000],
+            ['at' => '2026-08-04T03:00:00+09:00', 'boxOffice' => 2_000_000_000],
+            ['at' => '2026-08-14T03:00:00+09:00', 'boxOffice' => 4_000_000_000],
+        ], true, '2026-08-01');
+        $this->assertStringContainsString('>1日あたりの伸び</text>', $svg);
+        $this->assertStringContainsString('class="movie-chart-pace-label">+5億</text>', $svg);
+        $this->assertSame(1, substr_count($svg, 'movie-chart-pace is-last'));
     }
 
     public function test_race_section_places_the_film_between_its_neighbours(): void

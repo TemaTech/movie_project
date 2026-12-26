@@ -192,6 +192,9 @@
 .movie-chart-baseline { stroke: #fff; stroke-width: 1; opacity: .25; }
 .movie-chart-axis,
 .movie-chart-guide-label { fill: var(--text-secondary); font-size: 10.5px; font-family: var(--font-num), sans-serif; }
+.movie-chart-pace { fill: var(--up); opacity: .45; }
+.movie-chart-pace.is-last { opacity: 1; }
+.movie-chart-pace-label { fill: var(--up); font-size: 10.5px; font-weight: 600; font-family: var(--font-num), sans-serif; }
 .movie-chart-hits { position: absolute; inset: 0; }
 .movie-chart-hit { position: absolute; top: 0; bottom: 0; width: 24px; margin-left: -12px; padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 1; }
 .movie-chart-vline { display: none; position: absolute; left: 50%; top: 10%; bottom: 15%; border-left: 1px dashed var(--hit-color, var(--accent-gold)); opacity: .8; pointer-events: none; }
@@ -237,7 +240,7 @@
     }
 }
 
-.movie-milestones { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0 0; padding: 0; font-size: .92rem; color: #d4d4d8; }
+.movie-milestones { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0 0 4px; padding: 0; font-size: .92rem; color: #d4d4d8; }
 .movie-milestones strong { font-family: var(--font-num), var(--font-body); font-size: 1.25rem; color: var(--text-primary); margin-right: 8px; }
 
 .movie-records { margin-top: 18px; }
@@ -261,18 +264,19 @@
 .movie-chart-bar { display: block; height: 4px; margin-top: 4px; border-radius: 0 2px 2px 0; background: currentColor; opacity: .7; }
 
 /* --- 最終興行収入の予想（試算） --- */
-.movie-section p.movie-forecast-headline { font-size: clamp(1.15rem, 3.4vw, 1.6rem); font-weight: 700; line-height: 1.5; color: var(--text-primary); text-wrap: balance; }
+.movie-section p.movie-forecast-headline { display: flex; flex-wrap: wrap; align-items: baseline; font-size: 1.05rem; font-weight: 700; line-height: 1.4; color: var(--text-primary); }
+.movie-forecast-headline strong { font-family: var(--font-num), var(--font-body); font-size: clamp(2.1rem, 6.4vw, 3.2rem); line-height: 1.2; margin-right: .12em; white-space: nowrap; }
+.movie-forecast-headline span { white-space: nowrap; }
 .movie-section p.movie-forecast-note { font-size: .82rem; margin-top: 10px; }
 .movie-forecast a { color: var(--accent-blue); }
 .movie-forecast-details { font-size: .85rem; color: var(--text-secondary); margin-top: 10px; }
 .movie-forecast-points { padding-left: 1.2rem; margin: 8px 0 0; line-height: 1.7; }
 .movie-forecast-points ul { padding-left: 1.2rem; margin: 2px 0 4px; }
 .movie-trend { margin: 16px 0 0; }
-.movie-trend-svg { max-width: 440px; }
+.movie-trend-svg.is-narrow { display: none; max-width: 480px; }
 .movie-trend-chart { width: 100%; height: auto; display: block; }
-.movie-trend-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 4px 0 0; font-size: .85rem; color: var(--text-secondary); }
-.movie-trend-key { display: inline-block; width: 18px; height: 0; margin-right: 5px; vertical-align: middle; border-top: 2.5px solid var(--accent-gold); }
-.movie-trend-key.is-forecast { height: 10px; border-top: 2px dashed var(--accent-gold); background: rgba(255, 215, 0, .2); }
+.movie-trend-ranks { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0; margin: 8px 0 0; font-size: .85rem; color: var(--text-secondary); }
+.movie-trend-ranks strong { color: var(--text-primary); }
 
 /* --- 関連作品 --- */
 .movie-series-link { margin: 60px 0 0; font-size: .95rem; color: var(--text-secondary); }
@@ -289,22 +293,6 @@
 .movie-back-link a { padding: 10px 18px; border-radius: 999px; background: var(--step-bg); color: var(--text-primary); font-size: .88rem; text-decoration: none; }
 .movie-back-link a:hover { background: #2a2a2e; }
 
-@media (min-width: 721px) {
-    /* 予想は、左に結論・右にグラフ */
-    .movie-forecast:has(.movie-trend) {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 420px;
-        grid-template-areas: "title chart" "headline chart" "note chart" "details details";
-        grid-template-rows: auto auto 1fr auto;
-        column-gap: 40px;
-    }
-    .movie-forecast h2 { grid-area: title; }
-    .movie-forecast-headline { grid-area: headline; }
-    .movie-forecast-note { grid-area: note; }
-    .movie-forecast-details { grid-area: details; }
-    .movie-forecast .movie-trend { grid-area: chart; margin: 0; }
-}
-
 @media (max-width: 720px) {
     .movie-page .movie-page-main { padding: 14px 16px 0; }
     .movie-breadcrumb { margin-bottom: 14px; }
@@ -317,6 +305,8 @@
     .movie-hero-stats dd { font-size: 1rem; }
     .movie-section,
     .movie-series-link { margin-top: 48px; }
+    .movie-trend-svg.is-wide { display: none; }
+    .movie-trend-svg.is-narrow { display: block; }
     .movie-step.is-far { display: none; }
     .movie-step-block { padding: 10px 6px calc(12px + var(--step) * 14px); }
     .movie-step-title { font-size: .75rem; }

@@ -206,17 +206,20 @@ class TrendForecastChartTest extends TestCase
         $this->assertStringStartsWith('<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 360 380" role="img" aria-labelledby="trend-jp-target-title trend-jp-target-desc"', $svg);
         $this->assertStringContainsString('<title id="trend-jp-target-title">『対象作品』の興行収入の実績と予想のグラフ</title>', $svg);
         $this->assertStringContainsString('<desc id="trend-jp-target-desc">実績: 初日 19.0億円、3日間 58.1億円。予想（試算で公式の数字ではありません）: 公開120日目に約290〜340億円。横線: 2位 2位作品 403億、3位 3位作品 316億、4位 4位作品 277億。</desc>', $svg);
-        $this->assertStringContainsString('>3位 3位作品 316億</text>', $svg);
-        $this->assertStringContainsString('>290〜340億</text>', $svg);
-        $this->assertStringContainsString('>3日間 58億</text>', $svg);
+        $this->assertStringContainsString('>3位</text>', $svg);
+        $this->assertStringContainsString('>予想 290〜340億円</text>', $svg);
+        $this->assertStringContainsString('>実績 3日間 58億</text>', $svg);
         $this->assertSame(3, substr_count($svg, 'stroke="#9ca3af"'), '順位の横線は3本まで');
         $this->assertStringNotContainsString('<script', $svg);
 
         $html = TrendForecastChart::html($model);
         $this->assertStringContainsString('<figure class="movie-trend"', $html);
-        $this->assertStringContainsString('>実績</li>', $html);
-        $this->assertStringContainsString('>予想</li>', $html);
-        $this->assertSame(2, substr_count($html, '<li>'), '凡例は2つ');
+        // 広い画面用はグラフの右に作品名まで、スマホ用はグラフの下に作品名を並べる
+        $this->assertStringContainsString('viewBox="0 0 880 400"', $html);
+        $this->assertStringContainsString('>3位 3位作品 316億</text>', $html);
+        $this->assertStringContainsString('<li><strong>3位</strong> 3位作品 316億</li>', $html);
+        preg_match_all('/<title id="([^"]+)"/', $html, $ids);
+        $this->assertSame(['trend-jp-target-wide-title', 'trend-jp-target-title'], $ids[1]);
         $this->assertStringNotContainsString('href=', $html, '出典は畳んだ中に置く');
 
         $details = TrendForecastChart::detailsItems($model);
@@ -225,51 +228,55 @@ class TrendForecastChartTest extends TestCase
         $this->assertStringNotContainsString('途中の形はイメージ', $details);
     }
 
-    public function test_svg_text_is_one_size_and_fits_inside_the_view_box(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('chartWidths')]
+    public function test_svg_text_is_one_size_fits_and_stays_off_the_band(bool $wide, int $width): void
     {
-        $svg = TrendForecastChart::svg(TrendForecastChart::build($this->trend(), $this->forecast(), $this->ranking()));
-
-        // 文字はすべて15単位（スマホの表示幅およそ340pxで実寸14px前後）
-        preg_match_all('/<text [^>]*font-size="(\d+)"/', $svg, $sizes);
-        $this->assertNotEmpty($sizes[1]);
-        $this->assertSame(['15'], array_values(array_unique($sizes[1])));
-        // 右端の幅のラベル（太字）が viewBox の外へはみ出さない（全角1文字・半角0.66文字で見積もる）
-        $this->assertMatchesRegularExpression('/<text x="([\d.]+)"[^>]*font-weight="bold"[^>]*>290〜340億<\/text>/', $svg);
-        preg_match('/<text x="([\d.]+)"[^>]*font-weight="bold"[^>]*>290〜340億<\/text>/', $svg, $m);
-        $this->assertLessThanOrEqual(360, (float) $m[1] + (6 * 0.66 + 2) * 15);
-    }
-
-    public function test_rank_labels_sit_on_a_background_and_avoid_the_band_when_possible(): void
-    {
-        $svg = TrendForecastChart::svg(TrendForecastChart::build($this->trend(), $this->forecast(), $this->ranking()));
+        $svg = TrendForecastChart::svg(TrendForecastChart::build($this->trend(), $this->forecast(), $this->ranking()), $wide);
 
         preg_match('/<polygon points="([^"]+)"/', $svg, $m);
         $band = array_map(fn (string $p) => array_map('floatval', explode(',', $p)), explode(' ', $m[1]));
-        preg_match_all('/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="2" fill="#0a0a0a"\/><text [^>]*>([^<]+)<\/text>/u', $svg, $labels, PREG_SET_ORDER);
+        preg_match_all('/<text x="([\d.]+)" y="([\d.]+)"(?: text-anchor="(\w+)")? font-size="(\d+)"[^>]*>([^<]+)<\/text>/u', $svg, $texts, PREG_SET_ORDER);
+        $this->assertCount(substr_count($svg, '<text '), $texts);
 
-        // 3本の横線のラベルすべてに、地の色の矩形を敷いている（帯や点線が文字の上に来ない）
-        $this->assertSame(['2位 2位作品 403億', '3位 3位作品 316億', '4位 4位作品 277億'], array_column($labels, 5));
-        $overlap = [];
-        foreach ($labels as $label) {
-            [$x, $y, $w, $h] = array_map('floatval', array_slice($label, 1, 4));
-            $hits = 0;
-            for ($px = $x; $px <= $x + $w; $px += 2) {
-                for ($py = $y; $py <= $y + $h; $py += 2) {
-                    $hits += $this->inPolygon($px, $py, $band) ? 1 : 0;
+        // 文字はすべて15単位（スマホの表示幅およそ340pxで実寸14px前後）
+        $this->assertSame(['15'], array_values(array_unique(array_column($texts, 4))));
+
+        $boxes = [];
+        foreach ($texts as [, $x, $y, $anchor, , $text]) {
+            // 全角1文字・半角0.62文字・空白0.3文字で見積もる
+            $w = 15 * array_sum(array_map(fn (string $c) => $c === ' ' ? 0.3 : (strlen($c) === 1 ? 0.62 : 1.0), mb_str_split($text)));
+            $left = (float) $x - match ($anchor) {
+                'end' => $w,
+                'middle' => $w / 2,
+                default => 0,
+            };
+            $this->assertGreaterThanOrEqual(0, $left, $text);
+            $this->assertLessThanOrEqual($width, $left + $w, $text);
+            if (preg_match('/位|予想/u', $text) === 1) {
+                $boxes[$text] = [$left, (float) $y - 13, $left + $w, (float) $y + 2];
+            }
+        }
+
+        // 順位のラベルと「予想」の文字は、帯にも互いにも重ならない
+        $this->assertCount(4, $boxes);
+        foreach ($boxes as $text => [$x1, $y1, $x2, $y2]) {
+            for ($px = $x1; $px <= $x2; $px += 2) {
+                for ($py = $y1; $py <= $y2; $py += 2) {
+                    $this->assertFalse($this->inPolygon($px, $py, $band), $text.' が帯に重なっています');
                 }
             }
-            $overlap[$label[5]] = $hits;
-        }
-        // 帯の外に置ける2位・3位は帯と重ならない。4位はどこに置いても帯が横切るので、矩形で帯を隠す
-        $this->assertSame(0, $overlap['2位 2位作品 403億']);
-        $this->assertSame(0, $overlap['3位 3位作品 316億']);
-        // ラベルどうしは重ならない
-        $boxes = array_map(fn (array $l) => array_map('floatval', array_slice($l, 1, 4)), $labels);
-        foreach ($boxes as $i => $a) {
-            foreach (array_slice($boxes, $i + 1) as $b) {
-                $this->assertFalse($a[0] < $b[0] + $b[2] && $b[0] < $a[0] + $a[2] && $a[1] < $b[1] + $b[3] && $b[1] < $a[1] + $a[3]);
+            foreach ($boxes as $other => $b) {
+                $this->assertFalse($other !== $text && $x1 < $b[2] && $b[0] < $x2 && $y1 < $b[3] && $b[1] < $y2, $text.' と '.$other);
             }
         }
+    }
+
+    /**
+     * @return array<string, array{bool, int}>
+     */
+    public static function chartWidths(): array
+    {
+        return ['スマホ用' => [false, 360], '広い画面用' => [true, 880]];
     }
 
     /**
@@ -305,8 +312,8 @@ class TrendForecastChartTest extends TestCase
         $this->assertFalse($model['scenarios']['mid']['reached']);
         $details = TrendForecastChart::detailsItems($model);
         $this->assertStringContainsString('すでに低め', $details);
-        $this->assertStringContainsString('白抜きの点: ', $details);
-        $this->assertStringContainsString('>48日間 300億</text>', TrendForecastChart::svg($model));
+        $this->assertStringContainsString('白抜きの点までの線: ', $details);
+        $this->assertStringContainsString('>実績 48日間 300億</text>', TrendForecastChart::svg($model));
     }
 
     public function test_build_rejects_missing_release_date(): void

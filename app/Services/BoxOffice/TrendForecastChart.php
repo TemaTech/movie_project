@@ -6,12 +6,12 @@ use Carbon\CarbonImmutable;
 use InvalidArgumentException;
 
 /**
- * 公開中の作品ページに出す「興行収入の実績と予想」グラフ。見えるのはグラフと凡例（実績・予想）だけで、
+ * 公開中の作品ページに出す「興行収入の実績と予想」グラフ。見えるのはグラフだけで、
  * 説明と出典は detailsItems() で「計算方法と出典」に畳む。
  *
  * - 横軸は公開からの日数、縦軸は累計の興行収入。
  * - 実績: data/forecasts/（japan.json・global.json）の trend.actuals（公式発表の節目。手で足す）を点と実線で描く。
- * - 自動の値: ビルドごとに記録している値（data/history。日本は Wikipedia、世界は TMDB の掲載値）を白抜きの点で描く（凡例は「実績」にまとめる）。
+ * - 自動の値: ビルドごとに記録している値（data/history。日本は Wikipedia、世界は TMDB の掲載値）を線でつなぎ、最新だけを白抜きの点で描く。
  *   減った値・急に何倍にもなった値・公開前の値は捨て、前の値のまま続ける。
  * - 予想: 最新の点から OpeningForecast の低め〜高めを帯で塗り、中央を点線で描く。
  *   途中の曲がり方は trend.curve.films（過去作の「公開◯日間で◯億円」）を平均した形を借りる。
@@ -36,24 +36,28 @@ class TrendForecastChart
     public const MAX_RANK_LINES = 3;
 
     /**
-     * viewBox の幅と高さ。スマホ（表示幅およそ340〜350px）で 1単位 ≒ 1px になる幅にし、
-     * 文字（FONT 単位）が実寸14px前後で読めるようにする。縦長にして横線どうしの間を空ける。
+     * viewBox の幅と高さ。広い画面用と、スマホ用の2つを書き出して CSS で片方だけ見せる。
+     * どちらも表示幅がほぼ同じ px になる幅にし、文字（FONT 単位）が実寸14〜15px前後で読めるようにする。
      */
     private const W = 360;
 
     private const H = 380;
+
+    private const WIDE_W = 880;
+
+    private const WIDE_H = 400;
 
     /** グラフの文字の大きさ（viewBox の単位）。 */
     private const FONT = 15;
 
     private const PAD_L = 52.0;
 
-    /** 右余白の最小値。実際は右端の「290〜340億」の幅から決める。 */
-    private const PAD_R_MIN = 60.0;
-
     private const PAD_T = 26.0;
 
     private const PAD_B = 36.0;
+
+    /** 予想の幅を示す右端の縦棒と、順位のラベルの間。 */
+    private const RANK_LABEL_GAP = 12.0;
 
     private const BG = '#0a0a0a';
 
@@ -418,21 +422,22 @@ class TrendForecastChart
     }
 
     /**
-     * 作品ページに入れるグラフ（figure）。見えるのはグラフと「実績」「予想」の凡例だけ。
+     * 作品ページに入れるグラフ（figure）。実績・予想・順位の名前はグラフの中に直接書くので、凡例は置かない。
+     * スマホ用は右の余白が狭く順位しか書けないため、作品名と金額をグラフの下に並べる。
      * 説明・出典は detailsItems() で「計算方法と出典」の中に入れる。
      *
      * @param  array<string, mixed>  $model
      */
     public static function html(array $model): string
     {
+        $ranks = implode('', array_map(
+            fn (array $line): string => '<li><strong>'.$line['rank'].'位</strong> '.self::e($line['title'].' '.self::okuShort($line['amount'], $model['market'])).'</li>',
+            self::visibleLines($model, false),
+        ));
+
         return '<figure class="movie-trend">'
-            .'<div class="movie-trend-svg">'.self::svg($model).'</div>'
-            .'<ul class="movie-trend-legend" aria-hidden="true">'
-            .'<li><span class="movie-trend-key is-actual"></span>実績</li>'
-            .'<li><span class="movie-trend-key is-forecast"></span>予想</li>'
-            // 図の中は「億」だけなので、円ではない市場では単位を書き添える
-            .($model['market'] === ForecastMarket::Japan ? '' : '<li>単位: '.$model['market']->unit().'</li>')
-            .'</ul>'
+            .'<div class="movie-trend-svg is-wide">'.self::svg($model, true).'</div>'
+            .'<div class="movie-trend-svg is-narrow">'.self::svg($model).($ranks !== '' ? '<ul class="movie-trend-ranks">'.$ranks.'</ul>' : '').'</div>'
             .'</figure>';
     }
 
@@ -455,7 +460,7 @@ class TrendForecastChart
             $source = $model['autoSource']['url'] !== ''
                 ? '<a href="'.self::e($model['autoSource']['url']).'" target="_blank" rel="noreferrer">'.self::e($market->autoSourceName()).'</a>'
                 : self::e($market->autoSourceName());
-            $items .= '<li>白抜きの点: '.$source.'の掲載値を自動で記録したもの（最新は'.self::e(self::jpDate($last['date'])).'に'.self::e(self::oku($last['amount'], $market)).'）。公式発表ではなく、記録した日に置いています。</li>';
+            $items .= '<li>白抜きの点までの線: '.$source.'の掲載値を自動で記録したもの（最新は'.self::e(self::jpDate($last['date'])).'に'.self::e(self::oku($last['amount'], $market)).'）。公式発表ではなく、記録した日に合わせています。</li>';
         }
 
         $s = $model['scenarios'];
@@ -519,34 +524,72 @@ class TrendForecastChart
     }
 
     /**
+     * 縦軸の上端と目盛りの間隔。上端は、順位の横線と予想の高めが入るぎりぎりにして、上に空きを作らない。
+     *
      * @param  array<string, mixed>  $model
+     * @return array{0: float, 1: int}
      */
-    public static function svg(array $model): string
+    private static function modelScale(array $model): array
     {
-        $market = $model['market'];
-        $axisDays = (int) $model['axisDays'];
-        $s = $model['scenarios'];
-        $hasBand = $s['high']['points'] !== [] && $s['low']['points'] !== [];
-        $range = self::roundedRange($s['low']['endAmount'], $s['high']['endAmount']).'億';
-        // 右端の幅のラベルがはみ出さないよう、右余白をその幅から決める
-        $padR = max(self::PAD_R_MIN, $hasBand ? self::textWidth($range, self::FONT, true) + 10 : 0);
-        $plotW = self::W - self::PAD_L - $padR;
-        $plotH = self::H - self::PAD_T - self::PAD_B;
-        $baseY = self::PAD_T + $plotH;
-        $xRight = self::PAD_L + $plotW;
-
         $top = max(
             max(array_column($model['scenarios'], 'endAmount')),
             $model['lines'] === [] ? 0 : max(array_column($model['lines'], 'amount')),
         ) * 1.06;
-        [$yMax, $step] = self::yScale($top);
+
+        return [$top, self::yScale($top)[1]];
+    }
+
+    /**
+     * 実際に引く順位の横線。ラベルが重なるほど近い線は、先に選んだほうだけを残す。
+     *
+     * @param  array<string, mixed>  $model
+     * @return list<array{rank: int, title: string, amount: int}>
+     */
+    private static function visibleLines(array $model, bool $wide): array
+    {
+        [$yMax] = self::modelScale($model);
+        $plotH = ($wide ? self::WIDE_H : self::H) - self::PAD_T - self::PAD_B;
+        $kept = [];
+        foreach ($model['lines'] as $line) {
+            foreach ($kept as $other) {
+                if (abs($other['amount'] - $line['amount']) / $yMax * $plotH < self::FONT + 3) {
+                    continue 2;
+                }
+            }
+            $kept[] = $line;
+        }
+
+        return $kept;
+    }
+
+    /**
+     * 順位のラベルは右の余白に置き、予想の帯と重ねない。広い画面では作品名と金額まで、スマホでは順位だけを書く。
+     *
+     * @param  array<string, mixed>  $model
+     */
+    public static function svg(array $model, bool $wide = false): string
+    {
+        $market = $model['market'];
+        $axisDays = (int) $model['axisDays'];
+        $s = $model['scenarios'];
+        $fs = self::FONT;
+        $width = $wide ? self::WIDE_W : self::W;
+        $height = $wide ? self::WIDE_H : self::H;
+        $hasBand = $s['high']['points'] !== [] && $s['low']['points'] !== [];
+        $lines = self::visibleLines($model, $wide);
+        $rankText = fn (array $line): string => $wide ? self::lineLabel($line, $market) : $line['rank'].'位';
+        $padR = self::RANK_LABEL_GAP + max([$fs, ...array_map(fn (array $line): float => self::textWidth($rankText($line), $fs), $lines)]);
+        $plotW = $width - self::PAD_L - $padR;
+        $plotH = $height - self::PAD_T - self::PAD_B;
+        $baseY = self::PAD_T + $plotH;
+        $xRight = self::PAD_L + $plotW;
+        [$yMax, $step] = self::modelScale($model);
 
         $x = fn (float $day): float => self::PAD_L + ($day / $axisDays) * $plotW;
         $y = fn (float $yen): float => $baseY - ($yen / $yMax) * $plotH;
         $f = fn (float $v): string => rtrim(rtrim(sprintf('%.1f', $v), '0'), '.');
         $pts = fn (array $list): string => implode(' ', array_map(fn (array $p) => $f($x($p[0])).','.$f($y($p[1])), $list));
 
-        $fs = self::FONT;
         $out = '';
         // 目盛り（横のガイド線と縦軸の金額）
         for ($v = 0; $v <= $yMax + 1; $v += $step) {
@@ -560,114 +603,113 @@ class TrendForecastChart
             if ($tick > $axisDays) {
                 continue;
             }
-            $tx = $x($tick);
             // どの目盛りも中央揃え（「公開」は左余白へ、右端は右余白へはみ出してよい）。端に寄せると隣とぶつかる
             $label = $tick === 1 ? '公開' : intdiv($tick, 30).'か月';
-            $out .= '<text x="'.$f($tx).'" y="'.$f($baseY + 23).'" text-anchor="middle" font-size="'.$fs.'" fill="#a0a0a0">'.$label.'</text>';
-        }
-
-        // 予想の帯の上端・下端（画面の座標）。順位のラベルを帯と重ならない位置に置くのに使う
-        $toScreen = fn (array $list): array => array_map(fn (array $p) => [$x($p[0]), $y($p[1])], $list);
-        $bandTop = $hasBand ? $toScreen($s['high']['points']) : [];
-        $bandBottom = $hasBand ? $toScreen($s['low']['points']) : [];
-
-        // 最新の点の金額のラベル（重なりの判定にも使う）
-        $start = $model['start'];
-        $startText = ($start['day'] === 1 ? '初日' : $start['day'].'日間').' '.self::okuShort((int) $start['amount'], $market);
-        $startX = $x($start['day']) + 8;
-        $startBase = $y($start['amount']) + 5;
-        $taken = [[$startX - 2, $startBase - $fs - 1, $startX + self::textWidth($startText, $fs) + 2, $startBase + 4]];
-
-        // 歴代の順位の横線（近すぎる線は重なるので省く）
-        $rankYs = [];
-        foreach ($model['lines'] as $line) {
-            $ly = $y($line['amount']);
-            foreach ($rankYs as $py) {
-                if (abs($py - $ly) < $fs + 3) {
-                    continue 2;
-                }
-            }
-            $rankYs[] = $ly;
-            $out .= '<line x1="'.$f(self::PAD_L).'" y1="'.$f($ly).'" x2="'.$f($xRight).'" y2="'.$f($ly).'" stroke="#9ca3af" stroke-opacity="0.75" stroke-width="1"/>';
-        }
-        // ラベルは「線の上・左」「線の上・右」「線の下・右」「線の下・左」のうち、帯と重なる部分が
-        // いちばん少ない所に置く。どこも重なるときも、地の色の矩形を敷いて文字の上に帯が来ないようにする。
-        $rankLabels = '';
-        foreach ($model['lines'] as $line) {
-            $ly = $y($line['amount']);
-            if (! in_array($ly, $rankYs, true)) {
-                continue;
-            }
-            $text = self::lineLabel($line, $market);
-            $w = self::textWidth($text, $fs);
-            $best = null;
-            foreach ([[true, 'left'], [true, 'right'], [false, 'right'], [false, 'left']] as [$above, $side]) {
-                $x1 = $side === 'left' ? self::PAD_L + 4 : $xRight - 4 - $w;
-                $base = $above ? $ly - 5 : $ly + $fs + 2;
-                $box = [$x1 - 2, $base - $fs + 1, $x1 + $w + 2, $base + 3];
-                if ($box[0] < self::PAD_L || $box[1] < 0 || $box[3] > $baseY - 1 || self::boxHitsAny($box, $taken)) {
-                    continue;
-                }
-                foreach ($rankYs as $other) {
-                    if ($other !== $ly && $other > $box[1] - 1 && $other < $box[3] + 1) {
-                        continue 2;
-                    }
-                }
-                $score = self::bandOverlap($box, $bandTop, $bandBottom);
-                if ($best === null || $score < $best['score'] - 0.5) {
-                    $best = ['score' => $score, 'x' => $x1, 'base' => $base, 'box' => $box];
-                }
-            }
-            if ($best === null) {
-                $best = ['x' => self::PAD_L + 4, 'base' => $ly - 5];
-                $best['box'] = [$best['x'] - 2, $best['base'] - $fs + 1, $best['x'] + $w + 2, $best['base'] + 3];
-            }
-            $taken[] = $best['box'];
-            [$bx1, $by1, $bx2, $by2] = $best['box'];
-            $rankLabels .= '<rect x="'.$f($bx1).'" y="'.$f($by1).'" width="'.$f($bx2 - $bx1).'" height="'.$f($by2 - $by1).'" rx="2" fill="'.self::BG.'"/>'
-                .'<text x="'.$f($best['x']).'" y="'.$f($best['base']).'" font-size="'.$fs.'" fill="#d1d5db">'.self::e($text).'</text>';
+            $out .= '<text x="'.$f($x($tick)).'" y="'.$f($baseY + 23).'" text-anchor="middle" font-size="'.$fs.'" fill="#a0a0a0">'.$label.'</text>';
         }
 
         // 予想の帯と点線（中央）
         if ($hasBand) {
             $band = array_merge($s['high']['points'], array_reverse($s['low']['points']));
-            $out .= '<polygon points="'.$pts($band).'" fill="'.self::GOLD.'" fill-opacity="0.18"/>';
+            $out .= '<polygon points="'.$pts($band).'" fill="'.self::GOLD.'" fill-opacity="0.2"/>';
             $out .= '<polyline points="'.$pts($s['mid']['points']).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2" stroke-dasharray="7 5"/>';
-            $out .= '<text x="'.$f($xRight + 5).'" y="'.$f($y($s['mid']['endAmount']) + 5).'" font-size="'.$fs.'" font-weight="bold" fill="'.self::GOLD.'">'.self::e($range).'</text>';
         }
 
-        // 実績（公式）の実線と点
+        // 歴代の順位の横線。帯の上に引き、予想がどの順位をまたぐかを見せる
+        $rankYs = [];
+        foreach ($lines as $line) {
+            $ly = $y($line['amount']);
+            $rankYs[] = $ly;
+            $out .= '<line x1="'.$f(self::PAD_L).'" y1="'.$f($ly).'" x2="'.$f($xRight).'" y2="'.$f($ly).'" stroke="#9ca3af" stroke-opacity="0.75" stroke-width="1"/>'
+                .'<text x="'.$f($xRight + self::RANK_LABEL_GAP).'" y="'.$f($ly + 5).'" font-size="'.$fs.'" fill="#e4e4e7">'.self::e($rankText($line)).'</text>';
+        }
+
+        if ($hasBand) {
+            $highY = $y($s['high']['endAmount']);
+            $lowY = $y($s['low']['endAmount']);
+            // 右端の縦棒が、最終の見込みの幅
+            $out .= '<line x1="'.$f($xRight).'" y1="'.$f($highY).'" x2="'.$f($xRight).'" y2="'.$f($lowY).'" stroke="'.self::GOLD.'" stroke-width="4"/>';
+            $rangeText = '予想 '.self::roundedRange($s['low']['endAmount'], $s['high']['endAmount']).$market->unit();
+            // 文字の左端での帯の下端。下に置くときは、ここより下にする
+            $left = $xRight - self::textWidth($rangeText, $fs) - 4;
+            $lowAtLeft = $lowY;
+            foreach ($s['low']['points'] as [$day, $amount]) {
+                if ($x($day) <= $left) {
+                    $lowAtLeft = $y($amount);
+                }
+            }
+            $out .= self::haloText(
+                $xRight,
+                self::rangeLabelY($highY, $lowAtLeft, $baseY, $rankYs),
+                $rangeText,
+                $fs,
+                self::GOLD,
+                'end',
+                true,
+            );
+        }
+
+        // 実績の線。公式発表のあとは、自動で記録した値へつなぐ
         $actualPts = [[0, 0]];
-        foreach ($model['actuals'] as $row) {
+        foreach (array_merge($model['actuals'], $model['auto']) as $row) {
             $actualPts[] = [$row['day'], $row['amount']];
         }
-        $out .= '<polyline points="'.$pts($actualPts).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2.5" stroke-linejoin="round"/>';
+        $out .= '<polyline points="'.$pts($actualPts).'" fill="none" stroke="'.self::GOLD.'" stroke-width="3" stroke-linejoin="round"/>';
         foreach ($model['actuals'] as $row) {
-            $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amount'])).'" r="4.5" fill="'.self::GOLD.'"/>';
+            $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amount'])).'" r="4" fill="'.self::GOLD.'"/>';
+        }
+        // 自動の値は毎日のように増えて点が重なるので、最新の1つだけを白抜きで描く
+        $start = $model['start'];
+        if ($start['kind'] === 'auto') {
+            $out .= '<circle cx="'.$f($x($start['day'])).'" cy="'.$f($y($start['amount'])).'" r="5" fill="'.self::BG.'" stroke="'.self::GOLD.'" stroke-width="2.5"/>';
         }
 
-        // 自動で記録した値（白抜きの点。凡例は「実績」にまとめ、違いは「計算方法と出典」に書く）
-        if ($model['auto'] !== []) {
-            $lastActual = $model['actuals'][array_key_last($model['actuals'])];
-            $autoPts = array_merge([[$lastActual['day'], $lastActual['amount']]], array_map(fn (array $r) => [$r['day'], $r['amount']], $model['auto']));
-            $out .= '<polyline points="'.$pts($autoPts).'" fill="none" stroke="'.self::GOLD.'" stroke-width="2" stroke-opacity="0.8"/>';
-            foreach ($model['auto'] as $row) {
-                $out .= '<circle cx="'.$f($x($row['day'])).'" cy="'.$f($y($row['amount'])).'" r="4.5" fill="'.self::BG.'" stroke="'.self::GOLD.'" stroke-width="2"/>';
-            }
+        // 最新の点だけに金額を書く。予想は右上へ伸びるので、その下に置く
+        $startText = '実績 '.($start['day'] === 1 ? '初日' : $start['day'].'日間').' '.self::okuShort((int) $start['amount'], $market);
+        $startX = $x($start['day']) + 10;
+        $startAnchor = 'start';
+        if ($startX + self::textWidth($startText, $fs) > $xRight) {
+            $startX = $x($start['day']) - 10;
+            $startAnchor = 'end';
         }
+        $out .= self::haloText($startX, min($baseY - 6, $y($start['amount']) + $fs + 3), $startText, $fs, '#ffffff', $startAnchor);
 
-        // 最新の点だけに金額を書く
-        $out .= self::haloText($startX, $startBase, $startText, $fs, '#ffffff', 'start');
-        $out .= $rankLabels;
-
-        $id = 'trend-'.preg_replace('/[^a-z0-9-]/i', '', (string) $model['movieId']);
+        $id = 'trend-'.preg_replace('/[^a-z0-9-]/i', '', (string) $model['movieId']).($wide ? '-wide' : '');
         $title = ($model['title'] !== '' ? '『'.$model['title'].'』の' : '').'興行収入の実績と予想のグラフ';
 
-        return '<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 '.self::W.' '.self::H.'" role="img" aria-labelledby="'.$id.'-title '.$id.'-desc" font-family="system-ui, -apple-system, \'Hiragino Sans\', \'Noto Sans JP\', sans-serif">'
+        return '<svg xmlns="http://www.w3.org/2000/svg" class="movie-trend-chart" viewBox="0 0 '.$width.' '.$height.'" role="img" aria-labelledby="'.$id.'-title '.$id.'-desc" font-family="system-ui, -apple-system, \'Hiragino Sans\', \'Noto Sans JP\', sans-serif">'
             .'<title id="'.$id.'-title">'.self::e($title).'</title>'
             .'<desc id="'.$id.'-desc">'.self::e(self::summary($model)).'</desc>'
             .$out
             .'</svg>';
+    }
+
+    /**
+     * 「予想 ◯〜◯億」の文字の y。帯は右上がりなので、まず帯のすぐ上に置く。
+     * 順位の横線と重なるときや上に入らないときは、帯の下。
+     *
+     * @param  float  $highY  帯の右端の上端
+     * @param  float  $lowY  文字の左端での帯の下端
+     * @param  list<float>  $rankYs
+     */
+    private static function rangeLabelY(float $highY, float $lowY, float $baseY, array $rankYs): float
+    {
+        $above = range($highY - 9, $highY - 25, -2);
+        $below = range($lowY + self::FONT + 4, $lowY + self::FONT + 44, 2);
+        foreach ([...$above, ...$below] as $y) {
+            if ($y < self::FONT || $y > $baseY - 6) {
+                continue;
+            }
+            foreach ($rankYs as $rankY) {
+                if ($rankY > $y - self::FONT - 1 && $rankY < $y + 5) {
+                    continue 2;
+                }
+            }
+
+            return $y;
+        }
+
+        return max((float) self::FONT, $highY - 9);
     }
 
     /**
@@ -745,35 +787,6 @@ class TrendForecastChart
     }
 
     /**
-     * ラベルの y が近すぎるときに上下へずらす。
-     *
-     * @param  list<array<string, mixed>>  $labels
-     * @return list<array<string, mixed>>
-     */
-    private static function spread(array $labels, float $gap, float $minY, float $maxY): array
-    {
-        usort($labels, fn (array $a, array $b) => $a['y'] <=> $b['y']);
-        $count = count($labels);
-        for ($i = 1; $i < $count; $i++) {
-            if ($labels[$i]['y'] - $labels[$i - 1]['y'] < $gap) {
-                $labels[$i]['y'] = $labels[$i - 1]['y'] + $gap;
-            }
-        }
-        if ($count > 0 && $labels[$count - 1]['y'] > $maxY) {
-            $labels[$count - 1]['y'] = $maxY;
-            for ($i = $count - 2; $i >= 0; $i--) {
-                $labels[$i]['y'] = min($labels[$i]['y'], $labels[$i + 1]['y'] - $gap);
-            }
-        }
-        foreach ($labels as &$label) {
-            $label['y'] = max($minY, $label['y']);
-        }
-        unset($label);
-
-        return $labels;
-    }
-
-    /**
      * @param  array<string, mixed>  $row
      */
     private static function shortLabel(array $row, ForecastMarket $market): string
@@ -787,13 +800,13 @@ class TrendForecastChart
      * 文字列のおおよその幅（viewBox の単位）。全角は1文字分、半角の数字・英字は0.62文字分、空白は0.3文字分。
      * 実際より少し広めに見積もる（はみ出し・重なりを防ぐため）。
      */
-    private static function textWidth(string $text, int $size, bool $bold = false): float
+    private static function textWidth(string $text, int $size): float
     {
         $em = 0.0;
         foreach (mb_str_split($text) as $char) {
             $em += match (true) {
                 $char === ' ' => 0.3,
-                strlen($char) === 1 => $bold ? 0.66 : 0.62,
+                strlen($char) === 1 => 0.62,
                 default => 1.0,
             };
         }
@@ -801,75 +814,10 @@ class TrendForecastChart
         return $em * $size;
     }
 
-    /**
-     * @param  array{0: float, 1: float, 2: float, 3: float}  $box  [x1, y1, x2, y2]
-     * @param  list<array{0: float, 1: float, 2: float, 3: float}>  $boxes
-     */
-    private static function boxHitsAny(array $box, array $boxes): bool
-    {
-        foreach ($boxes as $other) {
-            if ($box[0] < $other[2] && $other[0] < $box[2] && $box[1] < $other[3] && $other[1] < $box[3]) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * 矩形と予想の帯（上端 $top・下端 $bottom の折れ線、画面の座標）が重なる面積のおおよそ。
-     *
-     * @param  array{0: float, 1: float, 2: float, 3: float}  $box
-     * @param  list<array{0: float, 1: float}>  $top
-     * @param  list<array{0: float, 1: float}>  $bottom
-     */
-    private static function bandOverlap(array $box, array $top, array $bottom): float
-    {
-        if ($top === [] || $bottom === []) {
-            return 0.0;
-        }
-        $area = 0.0;
-        for ($px = $box[0]; $px <= $box[2]; $px += 2) {
-            $yTop = self::lineAt($top, $px);
-            $yBottom = self::lineAt($bottom, $px);
-            if ($yTop === null || $yBottom === null) {
-                continue;
-            }
-            // 線の太さ（点線）の分だけ広げる
-            $overlap = min($box[3], $yBottom + 2) - max($box[1], $yTop - 2);
-            $area += max(0.0, $overlap) * 2;
-        }
-
-        return $area;
-    }
-
-    /**
-     * 折れ線の x での y。範囲外は null。
-     *
-     * @param  list<array{0: float, 1: float}>  $points  x の小さい順
-     */
-    private static function lineAt(array $points, float $px): ?float
-    {
-        $count = count($points);
-        if ($count === 0 || $px < $points[0][0] || $px > $points[$count - 1][0]) {
-            return null;
-        }
-        for ($i = 1; $i < $count; $i++) {
-            [$x1, $y1] = $points[$i];
-            if ($px <= $x1) {
-                [$x0, $y0] = $points[$i - 1];
-
-                return $x1 > $x0 ? $y0 + ($y1 - $y0) * ($px - $x0) / ($x1 - $x0) : $y1;
-            }
-        }
-
-        return $points[$count - 1][1];
-    }
-
-    private static function haloText(float $x, float $y, string $text, int $size, string $color, string $anchor): string
+    private static function haloText(float $x, float $y, string $text, int $size, string $color, string $anchor, bool $bold = false): string
     {
         return sprintf(
-            '<text x="%.1f" y="%.1f" text-anchor="%s" font-size="%d" fill="%s" stroke="%s" stroke-width="4" stroke-linejoin="round" paint-order="stroke">%s</text>',
+            '<text x="%.1f" y="%.1f" text-anchor="%s" font-size="%d"'.($bold ? ' font-weight="bold"' : '').' fill="%s" stroke="%s" stroke-width="4" stroke-linejoin="round" paint-order="stroke">%s</text>',
             $x,
             $y,
             $anchor,

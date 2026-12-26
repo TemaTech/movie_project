@@ -109,6 +109,14 @@ class ExportStaticSite extends Command
     /** 追い抜きまでの日数を書く上限。先の話ほど外れるので、遠いときは書かない。 */
     private const OVERTAKE_PACE_MAX_DAYS = 14;
 
+    /** 「1日あたりの伸び」の棒の段の高さと、棒の最大の長さ（グラフの単位）。 */
+    private const CHART_PACE_HEIGHT = 88;
+
+    private const CHART_PACE_BAR = 46.0;
+
+    /** 推移がこの日数より長いときは、1本の棒を1週間以上にまとめる。 */
+    private const CHART_PACE_DAILY_SPAN = 21;
+
     private const CHART_DOT_RADIUS = 3.2;
 
     private const CHART_DOT_LAST_RADIUS = 4.4;
@@ -1388,7 +1396,7 @@ XML);
     }
 
     /**
-     * 大台を超えた日。グラフのすぐ下に添える。
+     * 大台を超えた日。グラフのすぐ上に出す。
      *
      * @param  array<string, mixed>  $movie
      */
@@ -1636,7 +1644,7 @@ XML);
             ? ''
             : $this->responsiveChart($self, $others, $isJapan, 'compare', (string) ($movie['title'] ?? 'この作品'));
         if ($compare === '') {
-            return '<section class="movie-section movie-trajectory"><h2>興収の推移</h2>'.$soloPanel.$milestones.$table.'</section>';
+            return '<section class="movie-section movie-trajectory"><h2>興収の推移</h2>'.$milestones.$soloPanel.$table.'</section>';
         }
 
         $legend = '<p class="movie-chart-legend"><span class="movie-chart-key is-self">'
@@ -1655,10 +1663,11 @@ XML);
             .'<label for="chartSolo">この作品</label>'
             .'<label for="chartCompare">公開中と比較</label>'
             .'</span></div>'
+            .$milestones
             .$soloPanel
             .'<div class="movie-chart-panel" data-chart="compare">'.$compare.$legend
             .$this->chartCaptionHtml(true, str_contains($compare, 'data-y-zoomed="1"'), true)
-            .'</div>'.$milestones.$table.'</section>';
+            .'</div>'.$table.'</section>';
     }
 
     /**
@@ -1807,7 +1816,10 @@ XML);
         );
 
         $width = $narrow ? 320 : 640;
-        $height = $narrow ? 230 : 236;
+        // 線グラフの高さ。棒があるときは、その下に棒の段を足す
+        $lineHeight = $narrow ? 230 : 236;
+        $paces = $others === [] ? $this->chartPaces($self) : [];
+        $height = $lineHeight + ($paces === [] ? 0 : self::CHART_PACE_HEIGHT);
         $padL = $narrow ? 40.0 : 62.0;
         foreach ($yTickLabels as $label) {
             $padL = max($padL, $this->chartLabelWidth($label) + ($narrow ? 12 : 16));
@@ -1816,7 +1828,7 @@ XML);
         $padT = 28;
         $padB = 36;
         $plotW = $width - $padL - $padR;
-        $plotH = $height - $padT - $padB;
+        $plotH = $lineHeight - $padT - $padB;
         $baseY = $padT + $plotH;
         $xRight = $padL + $plotW;
         $xPos = fn (int|float $x): float => $padL + (($x - $xMin) / ($xMax - $xMin)) * $plotW;
@@ -1867,7 +1879,7 @@ XML);
             $dots .= sprintf('<circle cx="%.1f" cy="%.1f" r="%.1f" class="movie-chart-dot"/>', $px, $py, self::CHART_DOT_RADIUS);
         }
         $valueLabels = ($others === [] && count($self) <= 12)
-            ? $this->chartValueLabels($self, $xOf, $yPos, $padL, $plotW, $width, $height, $isJapan)
+            ? $this->chartValueLabels($self, $xOf, $yPos, $padL, $plotW, $width, $lineHeight, $isJapan)
             : '';
         $lastRow = $self[array_key_last($self)];
         $lastX = $xOf($lastRow);
@@ -1907,6 +1919,9 @@ XML);
         $aria = $yZoomed
             ? '興行収入の推移。縦軸は0からではなく、変化が見える範囲に拡大'
             : '興行収入の推移';
+        if ($paces !== []) {
+            $aria .= '。下の棒は1日あたりの伸び';
+        }
         $svg = '<svg class="'.$chartClass.'" viewBox="0 0 '.$width.' '.$height.'" role="img" aria-label="'.$aria.'">'
             .$defs
             .$guides
@@ -1915,6 +1930,7 @@ XML);
             .'<polyline class="movie-chart-line" pathLength="1" points="'.$polyline.'"/>'
             .$dots
             .$valueLabels
+            .$this->chartPaceSvg($paces, $xOf, $baseY, $padL, $isJapan)
             .$axis
             .'</svg>';
 
@@ -1922,6 +1938,101 @@ XML);
         $zoomAttr = $yZoomed ? ' data-y-zoomed="1"' : '';
 
         return '<div class="movie-chart-frame '.($narrow ? 'is-narrow' : 'is-wide').'"'.$zoomAttr.'>'.$svg.$hits.'</div>';
+    }
+
+    /**
+     * 発表と発表の間の、1日あたりの伸び。発表の間隔がばらばらでも勢いを比べられるよう、日数で割る。
+     * 発表が続いた1〜2日だけ棒が跳ね上がらないよう、長い推移では1週間以上をまとめて1本にする。
+     * 下方修正から戻っただけの分は、伸びに数えない。比べる相手が無い（2本未満の）ときは空。
+     *
+     * @param  list<array{at: string, ts: int, day: int|null, boxOffice: int}>  $rows
+     * @return list<array{from: array<string, mixed>, to: array<string, mixed>, perDay: float}>
+     */
+    private function chartPaces(array $rows): array
+    {
+        if (count($rows) < 3) {
+            return [];
+        }
+
+        $daysBetween = fn (array $from, array $to): int => max(1, (int) round((
+            Carbon::createFromTimestamp((int) $to['ts'])->timezone('Asia/Tokyo')->startOfDay()->getTimestamp()
+            - Carbon::createFromTimestamp((int) $from['ts'])->timezone('Asia/Tokyo')->startOfDay()->getTimestamp()
+        ) / 86400));
+        $lastRow = $rows[array_key_last($rows)];
+        $minDays = $daysBetween($rows[0], $lastRow) > self::CHART_PACE_DAILY_SPAN ? 7 : 1;
+
+        // 棒の区切りにする発表。最後の区切りから終わりまでが短すぎるときは、最後の棒に含める
+        $edges = [$rows[0]];
+        foreach (array_slice($rows, 1) as $row) {
+            if ($daysBetween($edges[array_key_last($edges)], $row) >= $minDays) {
+                $edges[] = $row;
+            }
+        }
+        if ($edges[array_key_last($edges)]['ts'] !== $lastRow['ts']) {
+            if (count($edges) > 1) {
+                array_pop($edges);
+            }
+            $edges[] = $lastRow;
+        }
+
+        $paces = [];
+        $peak = (int) $edges[0]['boxOffice'];
+        for ($index = 1; $index < count($edges); $index++) {
+            $gain = (int) $edges[$index]['boxOffice'] - $peak;
+            $peak = max($peak, (int) $edges[$index]['boxOffice']);
+            if ($gain > 0) {
+                $paces[] = [
+                    'from' => $edges[$index - 1],
+                    'to' => $edges[$index],
+                    'perDay' => $gain / $daysBetween($edges[$index - 1], $edges[$index]),
+                ];
+            }
+        }
+
+        return count($paces) >= 2 ? $paces : [];
+    }
+
+    /**
+     * 「1日あたりの伸び」の棒。区切りの発表から次の区切りまでの幅に描き、上の線の傾きと見比べられるようにする。
+     *
+     * @param  list<array{from: array<string, mixed>, to: array<string, mixed>, perDay: float}>  $paces
+     * @param  callable(array<string, mixed>): float  $xOf
+     */
+    private function chartPaceSvg(array $paces, callable $xOf, float $lineBaseY, float $padL, bool $isJapan): string
+    {
+        if ($paces === []) {
+            return '';
+        }
+
+        $baseY = $lineBaseY + self::CHART_PACE_HEIGHT;
+        $max = max(array_column($paces, 'perDay'));
+        $last = array_key_last($paces);
+        $bars = '';
+        foreach ($paces as $index => $pace) {
+            $x1 = $xOf($pace['from']);
+            $x2 = $xOf($pace['to']);
+            $inset = min(1.5, ($x2 - $x1) / 6);
+            $barHeight = max(1.0, $pace['perDay'] / $max * self::CHART_PACE_BAR);
+            $bars .= sprintf(
+                '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" class="movie-chart-pace%s"/>',
+                $x1 + $inset,
+                $baseY - $barHeight,
+                max(0.5, $x2 - $x1 - $inset * 2),
+                $barHeight,
+                $index === $last ? ' is-last' : '',
+            );
+            $amount = $this->chartShortAmount((int) round($pace['perDay']), $isJapan);
+            $label = '+'.$amount;
+            // 「+」は半角で細いので、数字1つ分として足す
+            if (preg_match('/[1-9]/', $label) === 1 && $x2 - $x1 >= $this->chartLabelWidth($amount) + 6.2) {
+                $bars .= '<text x="'.sprintf('%.1f', ($x1 + $x2) / 2).'" y="'.sprintf('%.1f', $baseY - $barHeight - 5)
+                    .'" text-anchor="middle" class="movie-chart-pace-label">'.$this->h($label).'</text>';
+            }
+        }
+
+        return '<text x="'.sprintf('%.1f', $padL).'" y="'.sprintf('%.1f', $lineBaseY + 20).'" class="movie-chart-axis">1日あたりの伸び</text>'
+            .'<line x1="'.sprintf('%.1f', $padL).'" y1="'.sprintf('%.1f', $baseY).'" x2="'.sprintf('%.1f', $xOf($paces[$last]['to'])).'" y2="'.sprintf('%.1f', $baseY).'" class="movie-chart-baseline"/>'
+            .$bars;
     }
 
     /**
@@ -3693,7 +3804,7 @@ HTML;
 
         return '<section class="movie-section movie-forecast" id="forecast" aria-labelledby="forecast-heading">'
             .'<h2 id="forecast-heading">最終興行収入はどこまで伸びる？（ムビランの予想）</h2>'
-            .'<p class="movie-forecast-headline">'.$this->h($this->forecastHeadline($forecast)).'</p>'
+            .'<p class="movie-forecast-headline">'.$this->forecastHeadline($forecast).'</p>'
             .(is_array($chart) ? $chart['figure'] : '')
             .'<p class="movie-forecast-note">※過去のヒット作の伸び方をもとにした試算で、公式の数字ではありません</p>'
             .'<details class="movie-forecast-details"><summary>計算方法と出典</summary>'
@@ -3706,7 +3817,7 @@ HTML;
     }
 
     /**
-     * 結論の1行。例: 「約290〜340億円の見込み。日本歴代3〜4位くらい」。
+     * 結論の1行（HTML）。例: 「約290〜340億円の見込み。日本歴代3〜4位くらい」。金額だけ大きく見せる。
      * 金額はグラフと同じ丸め方（TrendForecastChart::roundedRange）。順位は低め・高めの予想どおりの順位。
      *
      * @param  array<string, mixed>  $forecast
@@ -3721,7 +3832,7 @@ HTML;
         $worst = (int) $low['rank'];
         $rank = $best === $worst ? $best.'位' : $best.'〜'.$worst.'位';
 
-        return $amount.'の見込み。'.$market->label().'歴代'.$rank.'くらい';
+        return '<strong>'.$this->h($amount).'</strong>の見込み。<span>'.$this->h($market->label().'歴代'.$rank).'くらい</span>';
     }
 
     /**

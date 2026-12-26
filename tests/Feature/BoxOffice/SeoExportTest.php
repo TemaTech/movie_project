@@ -318,6 +318,36 @@ class SeoExportTest extends TestCase
         $this->assertStringContainsString('日本ランキングの同作品', $unknown);
     }
 
+    public function test_movie_page_links_back_to_its_own_row_in_the_ranking(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $page = fn (array $movie, bool $isJapan): string => $this->invoke('moviePageHtml', $movie + [
+            'title' => '作品',
+            'revenue' => '10億円',
+            'updatedAt' => '2026-10-24T03:00:00+09:00',
+            'posterUrl' => '',
+            'genres' => [],
+        ], $isJapan, sys_get_temp_dir());
+
+        $this->assertStringContainsString(
+            '<a href="https://mubiran.com/#tmdb-14161">世界ランキング</a>',
+            $page(['id' => 'tmdb-14161', 'rank' => 121], false),
+        );
+        $this->assertStringContainsString(
+            '<a href="https://mubiran.com/japan/#jp-tmdb-1573">日本ランキング</a>',
+            $page(['id' => 'jp-tmdb-1573', 'rank' => 185], true),
+        );
+        // 圏外の作品は一覧に行が無いので、先頭へ戻る
+        $this->assertStringContainsString(
+            '<a href="https://mubiran.com/">世界ランキング</a>',
+            $page(['id' => 'tmdb-707', 'rank' => null], false),
+        );
+        $this->assertStringContainsString(
+            '<a href="https://mubiran.com/">世界ランキング</a>',
+            $page(['id' => 'tmdb-707', 'rank' => 300, 'inRanking' => false], false),
+        );
+    }
+
     public function test_japan_movie_page_shows_the_stored_japanese_release_date(): void
     {
         config(['app.url' => 'https://mubiran.com']);

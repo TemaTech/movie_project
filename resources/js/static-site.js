@@ -745,12 +745,39 @@ function render(data) {
     fitRankingTitles();
 }
 
+// 作品ページの「世界ランキング」「日本ランキング」は /#作品のid で来る（ExportStaticSite::moviePageHtml）。その行があるページを選ぶ。
+function selectLinkedMovie(data) {
+    let slug = '';
+    try {
+        slug = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+        return null;
+    }
+    if (!slug || state.view !== 'ranking') return null;
+    const index = getRankedMovies(data).findIndex((movie) => (movie.slug || movie.id) === slug);
+    if (index < 0) return null;
+    setCurrentPage(Math.floor(index / PER_PAGE) + 1);
+    return data[state.region].find((movie) => (movie.slug || movie.id) === slug) || null;
+}
+
+function revealLinkedMovie(movie) {
+    const row = [...document.querySelectorAll('[data-movie-id]')].find((element) => element.dataset.movieId === movie.id);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+    row.classList.add('is-linked');
+    row.addEventListener('animationend', (event) => {
+        if (event.animationName === 'linked-row') row.classList.remove('is-linked');
+    });
+}
+
 function init(data) {
     siteData = data;
     if (data.usdJpy) setUsdJpy(data.usdJpy);
     Object.assign(state, parseStateFromUrl());
+    const linked = selectLinkedMovie(data);
     syncUrl(true);
     render(data);
+    if (linked) revealLinkedMovie(linked);
 
     window.addEventListener('popstate', () => {
         Object.assign(state, defaultState(), parseStateFromUrl());

@@ -99,6 +99,9 @@ class ExportStaticSite extends Command
     /** 予想欄がある作品ページの title・description に足す言葉。予想額は入れない。 */
     private const FORECAST_SEO_LABEL = '最終予想・推移';
 
+    /** 予想は無いが「興収の推移」欄がある作品ページの title に足す言葉。 */
+    private const TRAJECTORY_SEO_LABEL = '推移';
+
     private const CHART_DOT_RADIUS = 3.2;
 
     private const CHART_DOT_LAST_RADIUS = 4.4;
@@ -3182,10 +3185,14 @@ XML);
         $rankLabel = $isJapan ? '日本ランキング' : '世界ランキング';
         $rankValue = $this->formatRankValue($movie['rank'] ?? null);
         $titleQualifier = $this->movieSeoTitleQualifier($movie, $isJapan, $rankLabel, $rankValue);
-        // 予想欄がある作品だけ「最終予想・推移」を足す。予想額は公式の数字と誤解されないよう title・description に入れない。
+        // 予想欄がある作品は「最終予想・推移」、推移欄だけの作品は「推移」を足す。予想額は公式の数字と誤解されないよう title・description に入れない。
         $hasForecast = $this->movieHasForecast($movie);
-        $forecastTitleBit = $hasForecast ? '・'.self::FORECAST_SEO_LABEL : '';
-        $pageTitle = "{$title} の興行収入 {$movie['revenue']}{$forecastTitleBit} | {$titleQualifier} - MUBIRAN";
+        $titleBit = match (true) {
+            $hasForecast => '・'.self::FORECAST_SEO_LABEL,
+            $this->trajectorySection($movie, $isJapan) !== '' => '・'.self::TRAJECTORY_SEO_LABEL,
+            default => '',
+        };
+        $pageTitle = "{$title} の興行収入 {$movie['revenue']}{$titleBit} | {$titleQualifier} - MUBIRAN";
         $robots = SeriesCatalog::movieIsIndexable($movie) ? 'index, follow' : 'noindex, follow';
         $description = $this->movieMetaDescription($movie, $isJapan, $title, $releaseDate, $overview, $knownIds, $hasForecast);
 

@@ -473,6 +473,39 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString('+0.10億ドル', $elapsed);
     }
 
+    public function test_movie_title_mentions_trajectory_only_when_the_section_is_shown(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $command = $this->app->make(ExportStaticSite::class);
+        $movie = [
+            'id' => 'jp-tmdb-1',
+            'title' => 'テスト作品',
+            'revenue' => '60.0億円',
+            'boxOffice' => 6_000_000_000,
+            'rank' => 5,
+            'posterUrl' => '',
+            'genres' => [],
+            'pageHistory' => [
+                'sparkline' => [
+                    ['at' => '2026-08-01T03:00:00+09:00', 'boxOffice' => 4_000_000_000],
+                    ['at' => '2026-08-20T03:00:00+09:00', 'boxOffice' => 6_000_000_000],
+                ],
+                'releaseDate' => '2026-08-01',
+                'releaseDatePrecision' => 'day',
+            ],
+        ];
+
+        $html = $this->invoke($command, 'moviePageHtml', $movie, true, sys_get_temp_dir(), []);
+        $this->assertStringContainsString('<title>テスト作品 の興行収入 60.0億円・推移 | 日本ランキング第5位 - MUBIRAN</title>', $html);
+        $this->assertStringContainsString('<h2>興収の推移</h2>', $html);
+        $this->assertStringContainsString('<h1 class="movie-page-title">テスト作品の興行収入</h1>', $html);
+
+        array_pop($movie['pageHistory']['sparkline']);
+        $single = $this->invoke($command, 'moviePageHtml', $movie, true, sys_get_temp_dir(), []);
+        $this->assertStringContainsString('<title>テスト作品 の興行収入 60.0億円 | 日本ランキング第5位 - MUBIRAN</title>', $single);
+        $this->assertStringNotContainsString('興収の推移', $single);
+    }
+
     public function test_movie_history_html_hides_next_target_for_first_place(): void
     {
         $command = $this->app->make(ExportStaticSite::class);

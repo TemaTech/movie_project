@@ -105,6 +105,49 @@ class FetchJapaneseBoxOfficeTest extends TestCase
         $this->assertNull($this->invoke($this->command(), 'extractRankingTables', $wikitext));
     }
 
+    public function test_country_comes_from_its_own_cell_not_from_footnotes(): void
+    {
+        $country = array_column($this->parse(file_get_contents(self::FIXTURE)), 'production_country', 'title');
+
+        // 注釈の「日本映画製作者連盟による…」を製作国と読まない
+        $this->assertSame('アメリカ', $country['トップガン マーヴェリック']);
+        $this->assertSame('アメリカ', $country['ボヘミアン・ラプソディ']);
+        $this->assertSame('日本', $country['国宝']);
+        $this->assertSame('日本', $country['千と千尋の神隠し']);
+
+        // 国名の後ろに文字が続く書き方でも、既定値の「日本」にしない
+        $variant = str_replace("\n|アメリカ\n", "\n|アメリカ合衆国\n", file_get_contents(self::FIXTURE));
+        $this->assertSame('アメリカ', array_column($this->parse($variant), 'production_country', 'title')['ラスト サムライ']);
+    }
+
+    public function test_linked_release_years_are_read(): void
+    {
+        $movies = array_column($this->parse(file_get_contents(self::FIXTURE)), null, 'title');
+
+        // [[1992年の映画|1992]] の書き方。年が無いと TMDB を引けず、ジャンルもポスターも空になる
+        $this->assertStringStartsWith('1992', (string) $movies['紅の豚']['release_date']);
+        $this->assertStringStartsWith('2002', (string) $movies['猫の恩返し']['release_date']);
+        $this->assertStringStartsWith('2015', (string) $movies['バケモノの子']['release_date']);
+        $this->assertStringStartsWith('2022', (string) $movies['トップガン マーヴェリック']['release_date']);
+        $missing = array_keys(array_filter($movies, fn (array $movie): bool => empty($movie['release_date'])));
+        $this->assertSame([], $missing);
+    }
+
+    public function test_anime_column_is_used_even_when_tmdb_has_no_genres(): void
+    {
+        $genres = array_map(
+            fn (array $movie): array => json_decode($movie['genres'], true),
+            array_column($this->parse(file_get_contents(self::FIXTURE)), null, 'title'),
+        );
+
+        foreach (['紅の豚', '猫の恩返し', 'バケモノの子', '千と千尋の神隠し'] as $title) {
+            $this->assertContains('アニメーション', $genres[$title], $title);
+        }
+        foreach (['国宝', 'トップガン マーヴェリック', 'はたらく細胞'] as $title) {
+            $this->assertNotContains('アニメーション', $genres[$title], $title);
+        }
+    }
+
     /**
      * @param  list<array<string, mixed>>  $movies
      */

@@ -265,6 +265,42 @@ class SeriesExportTest extends TestCase
         $this->assertStringContainsString('noindex, follow', $page);
     }
 
+    public function test_out_of_ranking_japan_series_films_are_kept_out_of_search_but_still_served(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $extra = [
+            'id' => 'jp-series-conan-1',
+            'title' => '名探偵コナン 時計じかけの摩天楼',
+            'revenue' => '11.0億円',
+            'boxOffice' => 1_100_000_000,
+            'rank' => null,
+            'inRanking' => false,
+            // カタログは興収が分かる作品に true を入れてくる
+            'indexable' => true,
+            'posterUrl' => '',
+            'genres' => [],
+        ];
+        $ranked = ['id' => 'jp-tmdb-1', 'title' => '圏内', 'revenue' => '90.0億円', 'boxOffice' => 9_000_000_000, 'rank' => 1, 'inRanking' => true, 'posterUrl' => '', 'genres' => []];
+        $world = ['id' => 'tmdb-675', 'title' => '世界の圏外', 'revenue' => '9.38億ドル', 'boxOffice' => 938_212_738, 'rank' => null, 'inRanking' => false, 'posterUrl' => '', 'genres' => []];
+
+        $this->assertStringContainsString('noindex, follow', $this->invoke('moviePageHtml', $extra, true, sys_get_temp_dir(), []));
+        $this->assertStringContainsString('content="index, follow"', $this->invoke('moviePageHtml', $ranked, true, sys_get_temp_dir(), []));
+        $this->assertStringContainsString('content="index, follow"', $this->invoke('moviePageHtml', $world, false, sys_get_temp_dir(), []));
+
+        $dir = sys_get_temp_dir().'/mubiran-extra-sitemap-'.bin2hex(random_bytes(4));
+        mkdir($dir);
+        try {
+            $this->invoke('exportSitemap', $dir, [$world], [$ranked, $extra]);
+            $xml = (string) file_get_contents($dir.'/sitemap.xml');
+        } finally {
+            @unlink($dir.'/sitemap.xml');
+            @rmdir($dir);
+        }
+        $this->assertStringContainsString('/movies/jp-tmdb-1/', $xml);
+        $this->assertStringContainsString('/movies/tmdb-675/', $xml);
+        $this->assertStringNotContainsString('jp-series-', $xml);
+    }
+
     public function test_conan_ranking_column_links_top_200_films(): void
     {
         $catalog = SeriesCatalog::japan([[

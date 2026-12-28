@@ -1,5 +1,5 @@
 {
-    "about": "公開中の作品の最終の世界興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。金額は米ドル（キーは amountUsd・openingUsd・secondWeekendUsd・finalUsd）。計算は app/Services/BoxOffice/OpeningForecast.php。基準（latest.period）は、最初の公開日から最初の日曜まで（openingWeekend）か、2回目の日曜まで（secondWeekend）の世界興収。similar.maxGrowth を書くと、最初の週末から2回目の週末までの伸びがその倍率以下の作品だけと比べる。showUntil（日本時間でその日まで）を過ぎると作品ページの欄とランキングの印は自動で出なくなる。",
+    "about": "公開中の作品の最終の世界興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。金額は米ドル（キーは amountUsd・openingUsd・secondWeekendUsd・finalUsd）。計算は app/Services/BoxOffice/OpeningForecast.php。基準（latest.period）は、最初の公開日から最初の日曜まで（openingWeekend）か、2回目の日曜まで（secondWeekend）の世界興収。similar.maxGrowth を書くと、最初の週末から2回目の週末までの伸びがその倍率以下の作品だけと比べる。showUntil（日本時間でその日まで）を過ぎると作品ページの欄とランキングの印は自動で出なくなる。 公開後の実績での見直しは自動（ForecastRevision.php）。latest.throughDate（基準の集計の最終日）のあとの1週間分がたまると始まる。",
     "forecasts": [
         {
             "movieId": "tmdb-1003596",
@@ -8,6 +8,7 @@
             "latest": {
                 "period": "secondWeekend",
                 "periodLabel": "最初の公開日から2回目の日曜まで（2026年12月16日〜27日）",
+                "throughDate": "2026-12-27",
                 "amountUsd": 1545000000,
                 "amountLabel": "15億4500万ドル",
                 "openingUsd": 977200000,

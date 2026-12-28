@@ -177,6 +177,40 @@ class OpeningForecastExportTest extends TestCase
         $this->assertStringContainsString('伸び方が違うため使わなかった作品（9本）', $details);
         $this->assertStringContainsString('最初の週末まで12.24億ドル → 2回目の週末まで21.89億ドル → 最終27.99億ドル（1.28倍', $details);
         $this->assertStringContainsString('>TMDB</a>の掲載値', $details);
+        $this->assertStringNotContainsString('いまの予想', $details);
+
+        // 次の週の記録が入ると、設定を変えなくても見直した予想になる
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-01-05 12:00', 'Asia/Tokyo'));
+        $global[2]['boxOffice'] = 1_800_000_000;
+        $global[2]['pageHistory']['sparkline'][] = ['at' => '2027-01-04T21:00:00+09:00', 'boxOffice' => 1_800_000_000];
+        (new ReflectionMethod(ExportStaticSite::class, 'attachForecasts'))->invokeArgs($command, $args);
+        $revisedHtml = $this->moviePageHtml($command, $global[2], false);
+        $this->assertStringContainsString('約20〜23億ドルの見込み', strip_tags($this->visibleForecast($revisedHtml)));
+        $revised = $this->forecastDetails($revisedHtml);
+        $this->assertStringContainsString('2027年1月4日時点の累計18.00億ドルに、直近1週間の伸び2.55億ドル×過去作の倍率を足しました', $revised);
+        $this->assertStringContainsString('最初の予想の計算: ', $revised);
+        $this->assertStringContainsString('最初の予想の結果: 低め 約21.07億ドル', $revised);
+        $this->assertStringContainsString('見直しの倍率0.73倍', $revised);
+
+        // 最新の値が誤って低く、表示用の sparkline から過去の週が消えても、記録そのものから同じ予想を出す
+        $recorded = array_map(fn (array $point): array => ['observedAt' => $point['at'], 'boxOffice' => $point['boxOffice']], $global[2]['pageHistory']['sparkline']);
+        $recorded[] = ['observedAt' => '2027-01-05T09:00:00+09:00', 'boxOffice' => 180_000_000, 'correction' => true];
+        (new ReflectionProperty(ExportStaticSite::class, 'recordedTotals'))->setValue($command, ['tmdb-1003596' => $recorded]);
+        $global[2]['pageHistory']['sparkline'] = [['at' => '2027-01-05T09:00:00+09:00', 'boxOffice' => 180_000_000]];
+        (new ReflectionMethod(ExportStaticSite::class, 'attachForecasts'))->invokeArgs($command, $args);
+        $typo = $this->visibleForecast($this->moviePageHtml($command, $global[2], false));
+        $this->assertStringContainsString('約20〜23億ドルの見込み', strip_tags($typo));
+        $this->assertStringContainsString('>実績 20日間 18億</text>', $typo);
+
+        // 誤って高い値は、見出しにもグラフにも出さない
+        $recorded[2] = ['observedAt' => '2027-01-05T09:00:00+09:00', 'boxOffice' => 4_000_000_000];
+        (new ReflectionProperty(ExportStaticSite::class, 'recordedTotals'))->setValue($command, ['tmdb-1003596' => $recorded]);
+        $global[2]['pageHistory']['sparkline'] = array_map(fn (array $row): array => ['at' => $row['observedAt'], 'boxOffice' => $row['boxOffice']], $recorded);
+        (new ReflectionMethod(ExportStaticSite::class, 'attachForecasts'))->invokeArgs($command, $args);
+        $typo = $this->visibleForecast($this->moviePageHtml($command, $global[2], false));
+        $this->assertStringContainsString('約20〜23億ドルの見込み', strip_tags($typo));
+        $this->assertStringContainsString('>実績 20日間 18億</text>', $typo);
+
         // 円・日本向けの文言が混ざらない
         $section = $visible.$details;
         foreach (['億円', '日本歴代', '日本ランキング', '3日間」', 'ja.wikipedia'] as $japanOnly) {

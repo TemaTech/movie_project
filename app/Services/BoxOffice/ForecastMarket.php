@@ -89,7 +89,7 @@ enum ForecastMarket: string
     public function shortLabel(string $baseKey): string
     {
         return match (true) {
-            $this === self::Japan => '3日間',
+            $this === self::Japan => $baseKey === 'secondWeekendAmount' ? '10日間' : '3日間',
             $baseKey === 'secondWeekendAmount' => '2回目の週末まで',
             default => '最初の週末まで',
         };

@@ -1,5 +1,5 @@
 {
-    "about": "公開中の作品の最終興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。計算は app/Services/BoxOffice/OpeningForecast.php。showUntil（日本時間でその日まで）を過ぎると作品ページの欄と /japan/ の印は自動で出なくなる。",
+    "about": "公開中の作品の最終興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。計算は app/Services/BoxOffice/OpeningForecast.php。公開後の実績での見直しは自動（ForecastRevision.php）。latest.throughDate（基準の集計の最終日）のあとの1週間分がたまると始まる。過去作の secondWeekendYen（公開10日間の累計）はそのための材料。showUntil（日本時間でその日まで）を過ぎると作品ページの欄と /japan/ の印は自動で出なくなる。",
     "forecasts": [
         {
             "movieId": "jp-tmdb-1653140",
@@ -8,6 +8,7 @@
             "latest": {
                 "periodDays": 3,
                 "periodLabel": "公開3日間（2026年12月4日〜6日）",
+                "throughDate": "2026-12-06",
                 "amountYen": 5811000000,
                 "amountLabel": "58億1100万円",
                 "audienceLabel": "動員358万8000人",
@@ -177,6 +178,13 @@
                             "url": "https://www.crank-in.net/news/57846"
                         }
                     ],
+                    "secondWeekendYen": 3600000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com（2018年8月6日、公開10日間で36億円突破）",
+                            "url": "https://eiga.com/news/20180806/16"
+                        }
+                    ],
                     "finalYen": 9230000000,
                     "finalLabel": "92.3億円（2018年の年間ランキング）",
                     "finalSources": [
@@ -198,6 +206,13 @@
                         {
                             "name": "映画.com 週末ランキング（2023年9月19日）",
                             "url": "https://eiga.com/ranking/20230919/"
+                        }
+                    ],
+                    "secondWeekendYen": 2000000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2023年9月25日、20億円突破）",
+                            "url": "https://eiga.com/ranking/20230925/"
                         }
                     ],
                     "finalYen": 4800000000,
@@ -223,6 +238,13 @@
                             "url": "https://press.moviewalker.jp/news/article/1283113/"
                         }
                     ],
+                    "secondWeekendYen": 2200000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2025年8月12日、22億円突破）",
+                            "url": "https://eiga.com/ranking/20250812/"
+                        }
+                    ],
                     "finalYen": 5290000000,
                     "finalLabel": "52.9億円（2026年1月末時点、映連発表）",
                     "finalSources": [
@@ -244,6 +266,13 @@
                         {
                             "name": "日刊ゲンダイ（2024年12月15日）",
                             "url": "https://www.nikkan-gendai.com/articles/view/geino/364939"
+                        }
+                    ],
+                    "secondWeekendYen": 1300000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2024年12月16日、13億円突破）",
+                            "url": "https://eiga.com/ranking/20241216/"
                         }
                     ],
                     "finalYen": 3280000000,
@@ -269,6 +298,13 @@
                             "url": "https://eiga.com/ranking/20220117/"
                         }
                     ],
+                    "secondWeekendYen": 1200000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2022年1月24日、12億円突破）",
+                            "url": "https://eiga.com/ranking/20220124/"
+                        }
+                    ],
                     "finalYen": 2890000000,
                     "finalLabel": "28.9億円（2023年1月時点、映連発表）",
                     "finalSources": [
@@ -292,6 +328,13 @@
                             "url": "https://eiga.com/ranking/20240826/"
                         }
                     ],
+                    "secondWeekendYen": 2150000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2024年9月2日、21億5000万円突破）",
+                            "url": "https://eiga.com/ranking/20240902/"
+                        }
+                    ],
                     "finalYen": 5910000000,
                     "finalLabel": "59億1000万円（文化通信社、一部推定）",
                     "finalSources": [
@@ -313,6 +356,13 @@
                         {
                             "name": "映画.com 週末ランキング（2023年7月31日）",
                             "url": "https://eiga.com/ranking/20230731/"
+                        }
+                    ],
+                    "secondWeekendYen": 2271000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2023年8月7日、22億7100万円）",
+                            "url": "https://eiga.com/ranking/20230807/"
                         }
                     ],
                     "finalYen": 5600000000,
@@ -342,6 +392,13 @@
                             "url": "https://eiga.com/ranking/20240716/"
                         }
                     ],
+                    "secondWeekendYen": 3600000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "シネマトゥデイ（2024年7月22日、7月21日までの累計36億円突破）",
+                            "url": "https://www.cinematoday.jp/news/N0144066"
+                        }
+                    ],
                     "finalYen": 8030000000,
                     "finalLabel": "80億3000万円（文化通信社、一部推定）",
                     "finalSources": [
@@ -363,6 +420,13 @@
                         {
                             "name": "ORICON NEWS（2024年4月15日）",
                             "url": "https://www.oricon.co.jp/news/2322835/full/"
+                        }
+                    ],
+                    "secondWeekendYen": 6500000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "映画.com 週末ランキング（2024年4月22日、65億円突破）",
+                            "url": "https://eiga.com/ranking/20240422/"
                         }
                     ],
                     "finalYen": 15800000000,
@@ -396,6 +460,13 @@
                             "url": "https://press.moviewalker.jp/news/article/1260361/"
                         }
                     ],
+                    "secondWeekendYen": 6340000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "ORICON NEWS（公開10日間63.4億円）",
+                            "url": "https://www.oricon.co.jp/news/2385437/full/"
+                        }
+                    ],
                     "finalYen": 14740000000,
                     "finalLabel": "最終 147.4億円",
                     "finalSources": [
@@ -417,6 +488,13 @@
                         {
                             "name": "ORICON NEWS（2025年7月22日）",
                             "url": "https://www.oricon.co.jp/news/2396949/full/"
+                        }
+                    ],
+                    "secondWeekendYen": 12872176700,
+                    "secondWeekendSources": [
+                        {
+                            "name": "PHILE WEB（2025年7月28日、10日間で128億7217万円）",
+                            "url": "https://www.phileweb.com/news/hobby/202507/28/7786.html"
                         }
                     ],
                     "finalYen": 40200190000,

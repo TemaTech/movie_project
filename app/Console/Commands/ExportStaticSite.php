@@ -12,6 +12,7 @@ use App\Services\BoxOffice\HistoryRecorder;
 use App\Services\BoxOffice\Insights;
 use App\Services\BoxOffice\MovieIdentity;
 use App\Services\BoxOffice\ForecastMarket;
+use App\Services\BoxOffice\ForecastRevision;
 use App\Services\BoxOffice\OpeningForecast;
 use App\Services\BoxOffice\TrendForecastChart;
 use App\Services\BoxOffice\RankingRace;
@@ -91,6 +92,13 @@ class ExportStaticSite extends Command
      * @var array<string, array{figure: string, details: string}>
      */
     private array $trendCharts = [];
+
+    /**
+     * 作品ID => 記録済みの累計そのもの（下方修正で消さない）。予想の見直しに使う。
+     *
+     * @var array<string, list<array<string, mixed>>>
+     */
+    private array $recordedTotals = [];
 
     /** JS の PER_PAGE（resources/js/static-site.js）。画面のページ分割に使う。静的HTMLは全件を載せる。 */
     private const RANKING_PAGE_SIZE = 100;
@@ -924,6 +932,7 @@ TXT;
                 'hasHistory' => $insight['hasHistory'],
                 'daysSinceRelease' => $insight['daysSinceRelease'],
             ];
+            $this->recordedTotals[(string) $movie['id']] = array_values($observationsByKey[$canonical] ?? []);
             $movies[$index]['pageHistory'] = [
                 'seriesKey' => $canonical,
                 'sparkline' => $insight['sparkline'] ?? [],
@@ -3784,11 +3793,19 @@ HTML;
                 if ($id === '' || ! isset($configs[$id])) {
                     continue;
                 }
-                $forecast = OpeningForecast::compute($configs[$id], $movies, null, $market);
+                // 表示用の sparkline は、最新の値が誤って低いと過去の週が消えるので、記録そのものを渡す。
+                $auto = $this->recordedTotals[$id] ?? $movie['pageHistory']['sparkline'] ?? [];
+                $auto = is_array($auto) ? array_values($auto) : [];
+                $forecast = OpeningForecast::compute($configs[$id], $movies, null, $market, $auto);
                 if ($forecast === null) {
+                    if ($this->output !== null) {
+                        $this->warn('最終予想 '.($configs[$id]['title'] ?? $id).': 出していません（期限切れ・材料不足・累計が'.ForecastRevision::MAX_SILENT_DAYS.'日より長く増えていない、のどれか）');
+                    }
+
                     continue;
                 }
                 $forecasts[$id] = $forecast;
+                $this->reportForecast($forecast);
                 $chart = $this->trendChart($id, $configs[$id], $forecast, $movies, $movie);
                 if ($chart !== null) {
                     $trendCharts[$id] = $chart;
@@ -3811,6 +3828,22 @@ HTML;
     }
 
     /**
+     * 予想がいまいくらで、最初の予想からどう変わったかをビルドのログに残す。
+     *
+     * @param  array<string, mixed>  $forecast
+     */
+    private function reportForecast(array $forecast): void
+    {
+        if ($this->output === null) {
+            return;
+        }
+        $range = fn (array $scenarios): string => TrendForecastChart::roundedRange((int) $scenarios['low']['amount'], (int) $scenarios['high']['amount']).$forecast['market']->unit();
+        $revision = $forecast['revision'];
+        $this->line('最終予想 '.$forecast['title'].': 約'.$range($forecast['scenarios'])
+            .($revision !== null ? '（'.$revision['date'].'までの実績で見直し。最初の予想は約'.$range($forecast['initialScenarios']).'）' : '（最初の予想のまま）'));
+    }
+
+    /**
      * 推移グラフを作る。自動の値は記録済みの履歴（日本は Wikipedia、世界は TMDB の掲載値。pageHistory.sparkline）から読む。
      * 失敗したら null。グラフを省くだけで、予想欄とビルドは続ける。
      *
@@ -3828,6 +3861,8 @@ HTML;
         try {
             $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
             $auto = is_array($history['sparkline'] ?? null) ? array_values($history['sparkline']) : [];
+            // 見出しの予想と同じ値から描く（誤記とみて予想で使わなかった値は、グラフにも出さない）。
+            $auto = $forecast['autoPoints'] ?? $auto;
             $model = TrendForecastChart::build($config['trend'], $forecast, $movies, $auto);
 
             return [
@@ -3969,7 +4004,7 @@ HTML;
         $q = $forecast['quantiles'];
         $scenarios = [];
         foreach (['low' => '低め', 'mid' => '中央', 'high' => '高め'] as $key => $label) {
-            $scenario = $forecast['scenarios'][$key];
+            $scenario = $forecast['initialScenarios'][$key];
             $scenarios[] = $label.' 約'.$money($scenario['amount'])
                 .'（'.$this->h(number_format((float) $scenario['multiplier'], 2)).'倍・'.$this->h((string) $scenario['rank']).'位）';
         }
@@ -3983,11 +4018,16 @@ HTML;
         $baseKey = $forecast['baseKey'];
         $similar = $forecast['similar'];
         // 伸び方で選んだときは、選ぶのに使った最初の週末の額も並べる。
-        $amountKeys = $similar !== null ? array_unique(['openingAmount', $baseKey]) : [$baseKey];
-        $comparableItem = function (array $row) use ($market, $money, $amountKeys): string {
+        // 途中経過で見直したときは、見直しの倍率に使った2週目までの額も並べる。
+        $revision = $forecast['revision'];
+        $amountKeys = $similar !== null || $revision !== null ? ['openingAmount', 'secondWeekendAmount'] : [$baseKey];
+        $comparableItem = function (array $row) use ($market, $money, $amountKeys, $revision): string {
             $steps = [];
             $sources = [];
             foreach ($amountKeys as $key) {
+                if (! isset($row[$key])) {
+                    continue;
+                }
                 $steps[] = $market->shortLabel($key).$money($row[$key]);
                 $sources = array_merge($sources, (array) ($row[str_replace('Amount', 'Sources', $key)] ?? []));
             }
@@ -3996,6 +4036,7 @@ HTML;
                 .(isset($row['year']) ? '（'.$this->h((string) $row['year']).'）' : '').': '
                 .implode(' → ', $steps).' → 最終'.$money($row['finalAmount'])
                 .'（'.$this->h(number_format((float) $row['multiplier'], 2)).'倍。'
+                .($revision !== null && ($again = ForecastRevision::multiplier($row)) !== null ? '見直しの倍率'.$this->h(number_format($again, 2)).'倍。' : '')
                 .$this->forecastSourceLinks(array_merge($sources, (array) ($row['finalSources'] ?? []))).'）</li>';
         };
         $comparables = implode('', array_map($comparableItem, $forecast['comparables']));
@@ -4027,11 +4068,30 @@ HTML;
             $excluded .= '<li>'.$this->h($category).': '.implode('、', $titles).'</li>';
         }
 
-        return '<li>計算: '.$this->h((string) ($latest['periodLabel'] ?? $market->baseLabel($baseKey))).'の興収'.$this->h($baseLabel)
+        $revised = '';
+        $prefix = '';
+        if ($revision !== null) {
+            $prefix = '最初の予想の';
+            $now = [];
+            foreach (['low' => '低め', 'mid' => '中央', 'high' => '高め'] as $key => $label) {
+                $scenario = $forecast['scenarios'][$key];
+                $now[] = $label.' 約'.$money($scenario['amount']).'（'.$this->h(number_format((float) $scenario['multiplier'], 2)).'倍・'.$this->h((string) $scenario['rank']).'位）';
+            }
+            $revised = '<li>いまの予想: 公開後の実績で見直したものです。'.$this->h((string) $this->formatRankingDate($revision['date'])).'時点の累計'.$money($revision['amount'])
+                .'に、直近1週間の伸び'.$money($revision['weekGain']).($revision['weeks'] > 1 ? '（'.$revision['weeks'].'週間分の伸びからの見積もり）' : '').'×過去作の倍率を足しました。倍率は、過去作'.count($revision['multipliers'])
+                .'本の「2週目のあとに伸びた額÷2週目の1週間の伸び」です。累計が更新されるたびに計算し直します。</li>'
+                .'<li>いまの予想の結果: '.implode('、', $now).'。低め・中央・高めは倍率のいちばん小さい値・中央値・いちばん大きい値。</li>';
+        }
+
+        if ($forecast['raisedTo'] !== null) {
+            $revised .= '<li>計算した額が最新の累計'.$money($forecast['raisedTo']).'を下回った分は、その累計まで引き上げて表示しています。</li>';
+        }
+
+        return $revised.'<li>'.$prefix.'計算: '.$this->h((string) ($latest['periodLabel'] ?? $market->baseLabel($baseKey))).'の興収'.$this->h($baseLabel)
             .'（'.$this->h($announcedText).'。'.$this->forecastSourceLinks((array) ($latest['sources'] ?? [])).'）に、'
             .'似た過去作'.$count.'本'.$basis.'の「最終興収÷'.$market->baseLabel($baseKey).'」の倍率を掛けました。</li>'
             .$selection
-            .'<li>結果: '.implode('、', $scenarios).'。低め・中央・高めは'.$count.'本の倍率の'
+            .'<li>'.$prefix.'結果: '.implode('、', $scenarios).'。低め・中央・高めは'.$count.'本の倍率の'
             .$this->h($this->forecastQuantileLabel($q['low'])).'・'.$this->h($this->forecastQuantileLabel($q['mid'])).'・'.$this->h($this->forecastQuantileLabel($q['high'])).'。'
             .($forecast['quantileNote'] !== '' ? $this->h($forecast['quantileNote']) : '').'</li>'
             .($groups !== [] ? '<li>倍率の幅: '.implode('、', $groups).'</li>' : '')

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Log;
  * 低め・中央・高めの3つの最終興収を出す。「公開直後」は日本が公開3日間、世界が最初の週末までか
  * 2回目の週末まで（ForecastMarket::baseKey）。
  * 設定に similar.maxGrowth があれば、最初の週末から2回目の週末までの伸びがその倍率以下の作品だけと比べる。
+ * 公開後の実績がたまったら、途中経過から自動で見直す（ForecastRevision）。見直す前の予想は initialScenarios に残す。
  * ランキング本体の順位と金額には一切手を入れない。
  *
  * 設定ファイルが無い・壊れている・表示期限を過ぎた場合は何も出さない（ビルドは止めない）。
@@ -66,6 +67,7 @@ class OpeningForecast
      *
      * @param  array<string, mixed>  $config
      * @param  list<array<string, mixed>>  $rankingMovies  同じ市場のランキング（boxOffice と id を持つ行）
+     * @param  list<mixed>  $autoPoints  記録済みの自動の値（at・boxOffice）。途中経過での見直しに使う
      * @return array<string, mixed>|null
      */
     public static function compute(
@@ -73,6 +75,7 @@ class OpeningForecast
         array $rankingMovies,
         ?CarbonImmutable $today = null,
         ForecastMarket $market = ForecastMarket::Japan,
+        array $autoPoints = [],
     ): ?array {
         $today ??= CarbonImmutable::now('Asia/Tokyo');
         if (! self::isShowable($config, $today)) {
@@ -143,6 +146,35 @@ class OpeningForecast
 
             return $scenarios;
         };
+        $initial = $scenariosFrom($comparables);
+        ['revision' => $revision, 'current' => $current, 'autoPoints' => $cleanPoints, 'stale' => $stale] = ForecastRevision::from($config, $comparables, $autoPoints, $today, $market);
+        // 累計が長く増えていないのに、勢いがあったころの予想を出し続けない。
+        if ($stale) {
+            return null;
+        }
+        $scenarios = $initial;
+        if ($revision !== null) {
+            // 過去作で確かめると、下位25%〜上位25%の幅では実際の最終額が外れやすいので、最小〜最大を使う。
+            foreach (['low' => 0.0, 'mid' => 0.5, 'high' => 1.0] as $key => $q) {
+                $multiplier = self::quantile($revision['multipliers'], $q);
+                $amount = (int) round($revision['amount'] + $revision['weekGain'] * $multiplier);
+                $scenarios[$key] = [
+                    'quantile' => $q,
+                    'multiplier' => $multiplier,
+                    'amount' => $amount,
+                    'rank' => self::rankFor($amount, $rankingMovies, $movieId),
+                ];
+            }
+        }
+        // すでに稼いだ額より低い予想は出さない。
+        $raisedTo = null;
+        foreach ($scenarios as $key => $scenario) {
+            if ($scenario['amount'] < $current) {
+                $raisedTo = $current;
+                $scenarios[$key]['amount'] = $current;
+                $scenarios[$key]['rank'] = self::rankFor($current, $rankingMovies, $movieId);
+            }
+        }
 
         return [
             'market' => $market,
@@ -164,7 +196,13 @@ class OpeningForecast
             'quantiles' => $quantiles,
             'quantileNote' => is_string($config['quantileNote'] ?? null) ? trim($config['quantileNote']) : '',
             'basisLabel' => is_string($config['basisLabel'] ?? null) ? trim($config['basisLabel']) : '',
-            'scenarios' => $scenariosFrom($comparables),
+            'scenarios' => $scenarios,
+            'initialScenarios' => $initial,
+            'revision' => $revision,
+            // 予想が最新の累計を下回り、その額まで引き上げたときの累計
+            'raisedTo' => $raisedTo,
+            // 誤記とみた値を除いた自動の値。グラフに使う（材料が足りないときは null）
+            'autoPoints' => $cleanPoints,
             'groups' => self::groupSummaries($comparables, is_array($config['groupLabels'] ?? null) ? $config['groupLabels'] : []),
             'rankingCount' => count($rankingMovies),
         ];

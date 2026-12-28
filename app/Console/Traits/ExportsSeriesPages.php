@@ -2,6 +2,7 @@
 
 namespace App\Console\Traits;
 
+use App\Services\BoxOffice\Insights;
 use App\Services\Series\JapanBoxOfficeAmount;
 use App\Services\Series\JapanSeriesWikipediaParser;
 use App\Services\Series\SeriesCatalog;
@@ -958,7 +959,7 @@ HTML;
             return '不明';
         }
 
-        return number_format(((int) $yen) / 100000000, 1).'億円';
+        return Insights::formatAmount((int) $yen, true);
     }
 
     private function usdLabel(mixed $usd): string
@@ -967,7 +968,7 @@ HTML;
             return '不明';
         }
 
-        return number_format(((int) $usd) / 100000000, 2).'億ドル';
+        return Insights::formatAmount((int) $usd, false);
     }
 
     /**

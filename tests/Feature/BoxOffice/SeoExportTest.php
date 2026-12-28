@@ -855,6 +855,42 @@ class SeoExportTest extends TestCase
         $this->assertArrayNotHasKey('datePublished', $this->movieJsonLd($html));
     }
 
+    public function test_movie_page_does_not_round_tiny_box_office_to_zero(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $dir = $this->detailDir('tmdb-11430', [
+            'title' => 'ライオン・キング3 ハクナ・マタタ',
+            'original_title' => 'The Lion King 1½',
+            'release_date' => '2004-02-10',
+        ]);
+
+        try {
+            $html = $this->invoke('moviePageHtml', [
+                'id' => 'tmdb-11430',
+                'title' => 'ライオン・キング3 ハクナ・マタタ',
+                'originalTitle' => 'The Lion King 1½',
+                'revenue' => '1,465ドル',
+                'revenueYen' => '22万円',
+                'boxOffice' => 1_465,
+                'rank' => null,
+                'inRanking' => false,
+                'releaseDate' => '2004-02-10',
+                'updatedAt' => '2026-12-28T03:00:00+09:00',
+                'posterUrl' => '',
+                'genres' => [],
+            ], false, $dir);
+        } finally {
+            $this->removeDetailDir($dir);
+        }
+
+        $this->assertStringContainsString('<title>ライオン・キング3 ハクナ・マタタ の興行収入 1,465ドル | 世界ランキング圏外 - MUBIRAN</title>', $html);
+        $this->assertStringContainsString('<dt>興行収入</dt><dd>1,465ドル</dd>', $html);
+        $this->assertStringContainsString('<dt>日本換算</dt><dd>22万円</dd>', $html);
+        $this->assertStringContainsString('1,465ドル', $this->metaDescription($html));
+        $this->assertStringNotContainsString('0.00億ドル', $html);
+        $this->assertStringNotContainsString('0.0億円', $html);
+    }
+
     public function test_movie_meta_appends_synopsis_only_within_the_character_budget(): void
     {
         $leadMovie = [

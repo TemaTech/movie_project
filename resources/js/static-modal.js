@@ -65,7 +65,22 @@ function pickReleaseDate(detail, movie) {
 
 function toYen(usd) {
     if (!usd || usd === 0) return '-';
-    return `${((usd * usdJpy) / 100000000).toFixed(1)}億円`;
+    return formatYen(usd * usdJpy);
+}
+
+function formatYen(yen) {
+    const amount = Math.round(Number(yen) || 0);
+    if (amount <= 0) return '-';
+    const okuLabel = `${(amount / 100000000).toFixed(1)}億円`;
+    if (/[1-9]/.test(okuLabel)) {
+        return okuLabel;
+    }
+    if (amount >= 10000) {
+        const man = Math.round((amount / 10000) * 10) / 10;
+        const text = Number.isInteger(man) ? String(man) : man.toFixed(1);
+        return `${text}万円`;
+    }
+    return `${amount.toLocaleString('en-US')}円`;
 }
 
 let usdJpy = 150;

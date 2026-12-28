@@ -762,11 +762,11 @@ class TrendForecastChart
     }
 
     /**
-     * 金額の表示。桁数はランキングの表示と同じ（日本は小数1桁の億円、世界は小数2桁の億ドル）。
+     * 金額の表示。桁数はランキングの表示と同じ。
      */
     public static function oku(int $value, ForecastMarket $market = ForecastMarket::Japan): string
     {
-        return number_format($value / 100_000_000, $market === ForecastMarket::Japan ? 1 : 2).$market->unit();
+        return Insights::formatAmount($value, $market === ForecastMarket::Japan);
     }
 
     /**

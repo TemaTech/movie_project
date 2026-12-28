@@ -425,17 +425,43 @@ class Insights
 
     public static function formatAmount(int $amount, bool $isJapan): string
     {
-        $oku = $amount / 100_000_000;
-        if ($isJapan) {
-            return number_format($oku, 1).'億円';
+        $decimals = $isJapan ? 1 : 2;
+        $unit = $isJapan ? '億円' : '億ドル';
+        $okuLabel = number_format($amount / 100_000_000, $decimals).$unit;
+        // 0ではないのに「0.00億ドル」「0.0億円」へ丸まると、増えていないように見える
+        if ($amount <= 0 || preg_match('/[1-9]/', $okuLabel) === 1) {
+            return $okuLabel;
         }
 
-        return number_format($oku, 2).'億ドル';
+        return $isJapan ? self::formatSmallYen($amount) : self::formatSmallUsd($amount);
     }
 
     public static function formatDelta(int $amount, bool $isJapan): string
     {
         return '+'.self::formatAmount($amount, $isJapan);
+    }
+
+    private static function formatSmallUsd(int $usd): string
+    {
+        if ($usd >= 10_000) {
+            return self::formatMan($usd / 10_000).'万ドル';
+        }
+
+        return number_format($usd).'ドル';
+    }
+
+    private static function formatSmallYen(int $yen): string
+    {
+        if ($yen >= 10_000) {
+            return self::formatMan($yen / 10_000).'万円';
+        }
+
+        return number_format($yen).'円';
+    }
+
+    private static function formatMan(float $man): string
+    {
+        return rtrim(rtrim(number_format($man, 1), '0'), '.');
     }
 
     /**

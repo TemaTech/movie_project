@@ -3,6 +3,7 @@
 namespace Tests\Feature\BoxOffice;
 
 use App\Console\Commands\ExportStaticSite;
+use App\Models\GlobalMovie;
 use App\Services\BoxOffice\Insights;
 use App\Services\Series\RelatedMovies;
 use DateTimeImmutable;
@@ -473,6 +474,64 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString('+0.10億ドル', $elapsed);
     }
 
+    public function test_trajectory_table_shows_small_nonzero_delta_instead_of_zero(): void
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+        $html = $this->invoke($command, 'trajectorySection', [
+            'title' => '小さな伸び',
+            'isActive' => true,
+            'pageHistory' => [
+                'sparkline' => [
+                    ['at' => '2026-12-01T03:00:00+09:00', 'boxOffice' => 636_400_000],
+                    ['at' => '2026-12-02T03:00:00+09:00', 'boxOffice' => 636_600_000],
+                ],
+                'releaseDate' => '2026-06-01',
+                'releaseDatePrecision' => 'day',
+            ],
+        ], false);
+
+        $this->assertStringContainsString('6.36億ドル', $html);
+        $this->assertStringContainsString('6.37億ドル', $html);
+        $this->assertStringContainsString('+20万ドル', $html);
+        $this->assertStringNotContainsString('+0.00億ドル', $html);
+        preg_match_all('/<td class="is-delta(?: is-up)?">([^<]+)/', $html, $deltas);
+        $this->assertSame(['+20万ドル', '—'], $deltas[1]);
+    }
+
+    public function test_revenue_label_keeps_small_nonzero_box_office(): void
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+
+        $this->assertSame('1,465ドル', $this->invoke($command, 'revenueLabel', 1_465, false, false));
+        $this->assertSame('10万ドル', $this->invoke($command, 'revenueLabel', 100_000, false, false));
+        $this->assertSame('0.01億ドル', $this->invoke($command, 'revenueLabel', 1_000_000, false, false));
+        $this->assertSame('22万円', $this->invoke($command, 'yenLabel', 219_750));
+        $this->assertSame('1,465ドル', $this->invoke($command, 'usdLabel', 1_465));
+        $this->assertSame('不明', $this->invoke($command, 'yenLabel', 0));
+        $this->assertSame('不明', $this->invoke($command, 'usdLabel', 0));
+    }
+
+    public function test_movie_data_formats_tiny_global_revenue(): void
+    {
+        config(['box_office.usd_jpy' => 150]);
+        $command = $this->app->make(ExportStaticSite::class);
+        $movie = new GlobalMovie([
+            'movie_id' => 'tmdb-11430',
+            'tmdb_id' => 11430,
+            'title' => 'ライオン・キング3 ハクナ・マタタ',
+            'box_office' => 1_465,
+            'genres' => [],
+            'is_active' => false,
+        ]);
+
+        $payload = $this->invoke($command, 'movieData', $movie, null, false, false);
+
+        $this->assertSame('1,465ドル', $payload['revenue']);
+        $this->assertSame('22万円', $payload['revenueYen']);
+        $this->assertStringNotContainsString('0.00', $payload['revenue']);
+        $this->assertStringNotContainsString('0.0億円', $payload['revenueYen']);
+    }
+
     public function test_movie_title_mentions_trajectory_only_when_the_section_is_shown(): void
     {
         config(['app.url' => 'https://mubiran.com']);
@@ -647,6 +706,10 @@ class MoviePageHistoryTest extends TestCase
         $this->assertStringContainsString(
             '+0.71億ドル<small>前回の発表から1日で</small><small>1週間で3位上昇</small>',
             $this->invoke($command, 'heroGrowthRow', ['isActive' => true, 'momentum' => ['deltaLabel' => '+0.71億ドル', 'daysSincePrev' => 1, 'rankDeltaLabel' => '3位上昇']]),
+        );
+        $this->assertStringContainsString(
+            '+20万ドル<small>前回の発表から1日で</small>',
+            $this->invoke($command, 'heroGrowthRow', ['isActive' => true, 'momentum' => ['deltaLabel' => '+20万ドル', 'daysSincePrev' => 1]]),
         );
     }
 

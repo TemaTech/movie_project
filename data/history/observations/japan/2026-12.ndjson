@@ -42,3 +42,5 @@
 {"key":"jp-tmdb-969681","observedAt":"2026-12-25T21:55:12+09:00","boxOffice":5900000000,"isActive":false}
 {"key":"jp-tmdb-161","observedAt":"2026-12-26T07:22:29+09:00","boxOffice":7000000000,"isActive":false}
 {"key":"jp-tmdb-1511675","observedAt":"2026-12-26T07:22:29+09:00","boxOffice":7000000000,"isActive":false}
+{"key":"jp-tmdb-1586876","observedAt":"2026-12-28T16:25:54+09:00","boxOffice":19850000000,"isActive":true}
+{"key":"jp-tmdb-1653140","observedAt":"2026-12-28T16:25:54+09:00","boxOffice":14660000000,"isActive":true}

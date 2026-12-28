@@ -36,6 +36,7 @@ enum ForecastMarket: string
         return [
             'amount'.$suffix => 'amount',
             'opening'.$suffix => 'openingAmount',
+            'secondWeekend'.$suffix => 'secondWeekendAmount',
             'final'.$suffix => 'finalAmount',
         ];
     }
@@ -59,28 +60,39 @@ enum ForecastMarket: string
     }
 
     /**
-     * 予想の基準（latest）が、過去作の「公開直後の興収」と同じ期間の値か。
-     * 日本は公開3日間。世界は、国によって公開日が違うので、最初の公開日から最初の日曜まで。
+     * 予想の基準（latest）と同じ期間の値が入っている、過去作（comparables）のキー。
+     * 日本は公開3日間。世界は、国によって公開日が違うので、最初の公開日から最初の日曜までか、
+     * 2回目の日曜まで（最初の週末のあとの落ち込みを予想に入れたいとき）。それ以外の期間は null。
      *
      * @param  array<string, mixed>  $latest
      */
-    public function isOpeningPeriod(array $latest): bool
+    public function baseKey(array $latest): ?string
     {
-        return $this === self::Japan
-            ? ($latest['periodDays'] ?? null) === 3
-            : ($latest['period'] ?? null) === 'openingWeekend';
+        if ($this === self::Japan) {
+            return ($latest['periodDays'] ?? null) === 3 ? 'openingAmount' : null;
+        }
+
+        return match ($latest['period'] ?? null) {
+            'openingWeekend' => 'openingAmount',
+            'secondWeekend' => 'secondWeekendAmount',
+            default => null,
+        };
     }
 
-    /** 倍率の説明で使う、公開直後の期間の呼び方。 */
-    public function openingLabel(): string
+    /** 倍率の説明で使う、基準の期間の呼び方。 */
+    public function baseLabel(string $baseKey): string
     {
-        return $this === self::Japan ? '公開3日間' : '最初の週末までの世界興収';
+        return $this === self::Japan ? '公開3日間' : $this->shortLabel($baseKey).'の世界興収';
     }
 
     /** 比べた作品の一覧で使う短い呼び方。 */
-    public function openingShortLabel(): string
+    public function shortLabel(string $baseKey): string
     {
-        return $this === self::Japan ? '3日間' : '最初の週末まで';
+        return match (true) {
+            $this === self::Japan => '3日間',
+            $baseKey === 'secondWeekendAmount' => '2回目の週末まで',
+            default => '最初の週末まで',
+        };
     }
 
     /** 自動で記録している値の取得元。 */

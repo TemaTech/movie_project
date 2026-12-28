@@ -3980,13 +3980,40 @@ HTML;
                 .number_format((float) $group['min'], 2).'〜'.number_format((float) $group['max'], 2).'倍';
         }
 
-        $comparables = '';
-        foreach ($forecast['comparables'] as $row) {
-            $comparables .= '<li>'.$this->h((string) $row['title'])
+        $baseKey = $forecast['baseKey'];
+        $similar = $forecast['similar'];
+        // 伸び方で選んだときは、選ぶのに使った最初の週末の額も並べる。
+        $amountKeys = $similar !== null ? array_unique(['openingAmount', $baseKey]) : [$baseKey];
+        $comparableItem = function (array $row) use ($market, $money, $amountKeys): string {
+            $steps = [];
+            $sources = [];
+            foreach ($amountKeys as $key) {
+                $steps[] = $market->shortLabel($key).$money($row[$key]);
+                $sources = array_merge($sources, (array) ($row[str_replace('Amount', 'Sources', $key)] ?? []));
+            }
+
+            return '<li>'.$this->h((string) $row['title'])
                 .(isset($row['year']) ? '（'.$this->h((string) $row['year']).'）' : '').': '
-                .$market->openingShortLabel().$money($row['openingAmount']).' → 最終'.$money($row['finalAmount'])
+                .implode(' → ', $steps).' → 最終'.$money($row['finalAmount'])
                 .'（'.$this->h(number_format((float) $row['multiplier'], 2)).'倍。'
-                .$this->forecastSourceLinks(array_merge((array) ($row['openingSources'] ?? []), (array) ($row['finalSources'] ?? []))).'）</li>';
+                .$this->forecastSourceLinks(array_merge($sources, (array) ($row['finalSources'] ?? []))).'）</li>';
+        };
+        $comparables = implode('', array_map($comparableItem, $forecast['comparables']));
+
+        $selection = '';
+        $dissimilar = '';
+        if ($similar !== null) {
+            $all = $count + count($similar['dissimilar']);
+            $range = TrendForecastChart::roundedRange((int) $similar['allScenarios']['low']['amount'], (int) $similar['allScenarios']['high']['amount']);
+            $selection = '<li>似た過去作の選び方: '.($basis !== '' ? $this->h($forecast['basisLabel']).'（'.$all.'本）' : $all.'本').'のうち、最初の週末から2回目の週末までの伸びが'
+                .$this->h((string) $similar['maxGrowth']).'倍以下だった'.$count.'本です'
+                .($similar['growth'] !== null ? '（この作品は'.$this->h(number_format($similar['growth'], 2)).'倍）' : '').'。'
+                .$all.'本すべてで計算すると約'.$this->h($range.$market->unit()).'になります。'.$this->h($similar['note']).'</li>';
+            $basis = '';
+            if ($similar['dissimilar'] !== []) {
+                $dissimilar = '<li>伸び方が違うため使わなかった作品（'.count($similar['dissimilar']).'本）<ul>'
+                    .implode('', array_map($comparableItem, $similar['dissimilar'])).'</ul></li>';
+            }
         }
 
         $excludedByCategory = [];
@@ -4000,15 +4027,17 @@ HTML;
             $excluded .= '<li>'.$this->h($category).': '.implode('、', $titles).'</li>';
         }
 
-        return '<li>計算: '.$this->h((string) ($latest['periodLabel'] ?? $market->openingLabel())).'の興収'.$this->h($baseLabel)
+        return '<li>計算: '.$this->h((string) ($latest['periodLabel'] ?? $market->baseLabel($baseKey))).'の興収'.$this->h($baseLabel)
             .'（'.$this->h($announcedText).'。'.$this->forecastSourceLinks((array) ($latest['sources'] ?? [])).'）に、'
-            .'似た過去作'.$count.'本'.$basis.'の「最終興収÷'.$market->openingLabel().'」の倍率を掛けました。</li>'
+            .'似た過去作'.$count.'本'.$basis.'の「最終興収÷'.$market->baseLabel($baseKey).'」の倍率を掛けました。</li>'
+            .$selection
             .'<li>結果: '.implode('、', $scenarios).'。低め・中央・高めは'.$count.'本の倍率の'
             .$this->h($this->forecastQuantileLabel($q['low'])).'・'.$this->h($this->forecastQuantileLabel($q['mid'])).'・'.$this->h($this->forecastQuantileLabel($q['high'])).'。'
             .($forecast['quantileNote'] !== '' ? $this->h($forecast['quantileNote']) : '').'</li>'
             .($groups !== [] ? '<li>倍率の幅: '.implode('、', $groups).'</li>' : '')
             .'<li>順位: このサイトの'.$market->label().'ランキングの現在の金額と比べた順位です（この作品自身は除く）。ランキング本体の順位と金額は公表値のままです。</li>'
             .'<li>比べた作品（'.$count.'本）<ul>'.$comparables.'</ul></li>'
+            .$dissimilar
             .($excluded !== '' ? '<li>外した作品<ul>'.$excluded.'</ul></li>' : '');
     }
 

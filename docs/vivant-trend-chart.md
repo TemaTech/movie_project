@@ -98,7 +98,7 @@ Persist box office history → Export static site」の順で動くので、書�
 - `date` は集計の最終日（「公開10日間」なら 12月13日）。公開日からの日数は自動で計算する。
 - 日付は古い順、累計は前の行以上。守られていないとグラフは出ない（ビルドは続く）。
 - 確かめ方: `php artisan test --filter=TrendForecastChartTest`（`test_repository_trend_config_is_valid` が実ファイルを検査する）。
-- 予想の基準（`latest`、公開3日間）は変えない。最終の目安は PR #32 の計算のまま。
+- 日本の予想の基準（`latest`、公開3日間）は変えない。最終の目安は PR #32 の計算のまま。世界は、下の「大きく外れたときの見直し」の場合だけ変えてよい。
 
 ## 世界興収の予想（2026年12月25日に追加）
 
@@ -108,8 +108,8 @@ Persist box office history → Export static site」の順で動くので、書�
 | | 日本 | 世界 |
 | --- | --- | --- |
 | 材料 | `data/forecasts/japan.json` | `data/forecasts/global.json` |
-| 金額のキー | `amountYen`・`openingYen`・`finalYen` | `amountUsd`・`openingUsd`・`finalUsd` |
-| 基準（`latest`） | 公開3日間（`periodDays: 3`） | 最初の公開日から最初の日曜まで（`period: "openingWeekend"`） |
+| 金額のキー | `amountYen`・`openingYen`・`finalYen` | `amountUsd`・`openingUsd`・`secondWeekendUsd`・`finalUsd` |
+| 基準（`latest`） | 公開3日間（`periodDays: 3`） | 最初の公開日から最初の日曜まで（`period: "openingWeekend"`）か、2回目の日曜まで（`period: "secondWeekend"`） |
 | 自動の値 | Wikipedia の掲載値 | TMDB の掲載値（世界ランキングと同じ） |
 | 作品ID | `jp-tmdb-…` | `tmdb-…` |
 
@@ -117,6 +117,16 @@ Persist box office history → Export static site」の順で動くので、書�
 - 比べる作品は「最初の週末までに世界で4億ドル以上の実写シリーズ大作」をすべて入れる。都合のよい作品だけを選ばない。
   この条件はテスト（`OpeningForecastTest`）でも確かめる。
 - 再上映で累計が増えた作品（『エンドゲーム』）は、最初の公開の分だけを使う。順位の横線はランキングの現在の金額（再上映込み）。
+
+### 大きく外れたときの見直し（2026年12月29日）
+
+『ドゥームズデイ』は2週目の北米が68%減で、最初の週末を基準にした約23〜31億ドルでは高すぎた。基準が最初の週末のままだと、
+その後の落ち込みが予想に入らない。そこで次のように変え、約21〜23億ドルにした。
+
+- `latest` を2回目の日曜まで（`secondWeekend`、15億4500万ドル）にし、過去作にも同じ時点の累計（`secondWeekendUsd` と出典）を入れた。
+- `similar.maxGrowth: 1.7` で、最初の週末から2回目の週末までの伸び（`secondWeekendUsd ÷ openingUsd`）が1.7倍以下の作品だけと比べる
+  （『ドゥームズデイ』は1.58倍）。14本中5本。`comparables` には14本すべてを残し、選ぶのは計算側で行う。
+- 5本は少ないので、選んだ条件・外れた9本・14本すべてで計算した場合の幅を「計算方法と出典」に出す。
 
 ## ほかの自動化の案（今回は作っていない）
 

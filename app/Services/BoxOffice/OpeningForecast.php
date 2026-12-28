@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\Log;
  *
  * 手で管理する data/forecasts/japan.json（日本・円）と global.json（世界・米ドル）を読み、
  * 公開直後の公式値 × 過去の大ヒット作の倍率（最終興収 ÷ 公開直後の興収）で
- * 低め・中央・高めの3つの最終興収を出す。「公開直後」は日本が公開3日間、世界が最初の週末まで（ForecastMarket）。
+ * 低め・中央・高めの3つの最終興収を出す。「公開直後」は日本が公開3日間、世界が最初の週末までか
+ * 2回目の週末まで（ForecastMarket::baseKey）。
+ * 設定に similar.maxGrowth があれば、最初の週末から2回目の週末までの伸びがその倍率以下の作品だけと比べる。
  * ランキング本体の順位と金額には一切手を入れない。
  *
  * 設定ファイルが無い・壊れている・表示期限を過ぎた場合は何も出さない（ビルドは止めない）。
@@ -80,44 +82,67 @@ class OpeningForecast
         $latest = is_array($config['latest'] ?? null) ? $config['latest'] : [];
         $base = self::positiveInt($latest['amount'] ?? null);
         // 倍率は「最終 ÷ 公開直後」なので、掛ける値も同じ期間の値でなければ意味が合わない。
-        if ($base === null || ! $market->isOpeningPeriod($latest)) {
+        $baseKey = $market->baseKey($latest);
+        if ($base === null || $baseKey === null) {
+            return null;
+        }
+
+        $similar = $config['similar'] ?? null;
+        $maxGrowth = is_array($similar) ? ($similar['maxGrowth'] ?? null) : null;
+        // 選ぶ条件が読めないまま全作品で計算すると、説明と違う予想になる。
+        if ($similar !== null && (! is_numeric($maxGrowth) || $maxGrowth <= 1)) {
             return null;
         }
 
         $comparables = [];
+        $dissimilar = [];
         foreach ((array) ($config['comparables'] ?? []) as $row) {
             if (! is_array($row)) {
                 continue;
             }
-            $opening = self::positiveInt($row['openingAmount'] ?? null);
+            $amount = self::positiveInt($row[$baseKey] ?? null);
             $final = self::positiveInt($row['finalAmount'] ?? null);
             $title = is_string($row['title'] ?? null) ? trim($row['title']) : '';
-            if ($opening === null || $final === null || $title === '') {
+            if ($amount === null || $final === null || $title === '') {
                 continue;
             }
-            $row['multiplier'] = $final / $opening;
+            $row['multiplier'] = $final / $amount;
+            if ($similar !== null) {
+                $row['growth'] = self::growth($row['openingAmount'] ?? null, $row['secondWeekendAmount'] ?? null);
+                if ($row['growth'] === null) {
+                    continue;
+                }
+                if ($row['growth'] > $maxGrowth) {
+                    $dissimilar[] = $row;
+
+                    continue;
+                }
+            }
             $comparables[] = $row;
         }
         if (count($comparables) < self::MIN_COMPARABLES) {
             return null;
         }
 
-        $multipliers = array_column($comparables, 'multiplier');
-        sort($multipliers);
-
         $movieId = (string) ($config['movieId'] ?? '');
         $quantiles = self::quantilesFrom($config['quantiles'] ?? null);
-        $scenarios = [];
-        foreach ($quantiles as $key => $q) {
-            $multiplier = self::quantile($multipliers, $q);
-            $amount = (int) round($base * $multiplier);
-            $scenarios[$key] = [
-                'quantile' => $q,
-                'multiplier' => $multiplier,
-                'amount' => $amount,
-                'rank' => self::rankFor($amount, $rankingMovies, $movieId),
-            ];
-        }
+        $scenariosFrom = function (array $rows) use ($quantiles, $base, $rankingMovies, $movieId): array {
+            $multipliers = array_column($rows, 'multiplier');
+            sort($multipliers);
+            $scenarios = [];
+            foreach ($quantiles as $key => $q) {
+                $multiplier = self::quantile($multipliers, $q);
+                $amount = (int) round($base * $multiplier);
+                $scenarios[$key] = [
+                    'quantile' => $q,
+                    'multiplier' => $multiplier,
+                    'amount' => $amount,
+                    'rank' => self::rankFor($amount, $rankingMovies, $movieId),
+                ];
+            }
+
+            return $scenarios;
+        };
 
         return [
             'market' => $market,
@@ -125,12 +150,21 @@ class OpeningForecast
             'title' => (string) ($config['title'] ?? ''),
             'showUntil' => (string) $config['showUntil'],
             'latest' => $latest + ['amount' => $base],
+            'baseKey' => $baseKey,
             'comparables' => $comparables,
+            // 伸び方が似た作品だけを選んだときの、選び方と外れた作品と、選ばずに計算した場合の予想
+            'similar' => $similar === null ? null : [
+                'maxGrowth' => (float) $maxGrowth,
+                'growth' => self::growth($latest['openingAmount'] ?? null, $base),
+                'note' => is_string($similar['note'] ?? null) ? trim($similar['note']) : '',
+                'dissimilar' => $dissimilar,
+                'allScenarios' => $scenariosFrom(array_merge($comparables, $dissimilar)),
+            ],
             'excluded' => array_values(array_filter((array) ($config['excluded'] ?? []), 'is_array')),
             'quantiles' => $quantiles,
             'quantileNote' => is_string($config['quantileNote'] ?? null) ? trim($config['quantileNote']) : '',
             'basisLabel' => is_string($config['basisLabel'] ?? null) ? trim($config['basisLabel']) : '',
-            'scenarios' => $scenarios,
+            'scenarios' => $scenariosFrom($comparables),
             'groups' => self::groupSummaries($comparables, is_array($config['groupLabels'] ?? null) ? $config['groupLabels'] : []),
             'rankingCount' => count($rankingMovies),
         ];
@@ -272,6 +306,15 @@ class OpeningForecast
         }
 
         return $out;
+    }
+
+    /** 最初の週末までの累計が、2回目の週末までに何倍になったか。どちらかが読めなければ null。 */
+    private static function growth(mixed $opening, mixed $secondWeekend): ?float
+    {
+        $opening = self::positiveInt($opening);
+        $secondWeekend = self::positiveInt($secondWeekend);
+
+        return $opening === null || $secondWeekend === null ? null : $secondWeekend / $opening;
     }
 
     private static function positiveInt(mixed $value): ?int

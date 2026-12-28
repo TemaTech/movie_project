@@ -1,22 +1,24 @@
 {
-    "about": "公開中の作品の最終の世界興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。金額は米ドル（キーは amountUsd・openingUsd・finalUsd）。計算は app/Services/BoxOffice/OpeningForecast.php。基準は最初の公開日から最初の日曜までの世界興収（latest.period は openingWeekend）。showUntil（日本時間でその日まで）を過ぎると作品ページの欄とランキングの印は自動で出なくなる。",
+    "about": "公開中の作品の最終の世界興行収入の目安（試算）の材料。手で管理する。公式の数字ではない。金額は米ドル（キーは amountUsd・openingUsd・secondWeekendUsd・finalUsd）。計算は app/Services/BoxOffice/OpeningForecast.php。基準（latest.period）は、最初の公開日から最初の日曜まで（openingWeekend）か、2回目の日曜まで（secondWeekend）の世界興収。similar.maxGrowth を書くと、最初の週末から2回目の週末までの伸びがその倍率以下の作品だけと比べる。showUntil（日本時間でその日まで）を過ぎると作品ページの欄とランキングの印は自動で出なくなる。 公開後の実績での見直しは自動（ForecastRevision.php）。latest.throughDate（基準の集計の最終日）のあとの1週間分がたまると始まる。",
     "forecasts": [
         {
             "movieId": "tmdb-1003596",
             "title": "アベンジャーズ／ドゥームズデイ",
             "showUntil": "2027-04-14",
             "latest": {
-                "period": "openingWeekend",
-                "periodLabel": "最初の公開日から最初の日曜まで（2026年12月16日〜20日）",
-                "amountUsd": 977200000,
-                "amountLabel": "9億7720万ドル",
-                "announcedOn": "2026-12-20",
+                "period": "secondWeekend",
+                "periodLabel": "最初の公開日から2回目の日曜まで（2026年12月16日〜27日）",
+                "throughDate": "2026-12-27",
+                "amountUsd": 1545000000,
+                "amountLabel": "15億4500万ドル",
+                "openingUsd": 977200000,
+                "announcedOn": "2026-12-27",
                 "announcedBy": "ディズニー",
-                "note": "アメリカの公開は12月18日。公開が早い国の分も含む世界全体の額。",
+                "note": "アメリカの公開は12月18日。公開が早い国の分も含む世界全体の額。日曜の分は見込みを含む速報値。openingUsd は最初の日曜（12月20日）まで。",
                 "sources": [
                     {
-                        "name": "ディズニー（2026年12月20日）",
-                        "url": "https://thewaltdisneycompany.com/news/avengers-doomsday-record-box-office-opening/"
+                        "name": "The Numbers（2026年12月27日。ディズニーの速報値）",
+                        "url": "https://www.the-numbers.com/news/262010830-Weekend-projections-Avengers-Doomsday-adds-118-million-Jumanji-Open-World-opens-to-56-million"
                     }
                 ]
             },
@@ -48,6 +50,19 @@
                             {
                                 "name": "ディズニー（2026年12月22日）",
                                 "url": "https://thewaltdisneycompany.com/news/avengers-doomsday-one-billion-global-box-office/"
+                            }
+                        ]
+                    },
+                    {
+                        "date": "2026-12-27",
+                        "amountUsd": 1545000000,
+                        "label": "2回目の週末まで 15億4500万ドル",
+                        "announcedOn": "2026-12-27",
+                        "announcedBy": "ディズニー",
+                        "sources": [
+                            {
+                                "name": "The Numbers（2026年12月27日。ディズニーの速報値）",
+                                "url": "https://www.the-numbers.com/news/262010830-Weekend-projections-Avengers-Doomsday-adds-118-million-Jumanji-Open-World-opens-to-56-million"
                             }
                         ]
                     }
@@ -192,6 +207,11 @@
                 }
             },
             "basisLabel": "最初の週末までに世界で4億ドル以上を稼いだ、実写のシリーズ大作すべて",
+            "similar": {
+                "about": "2週目の落ち込みが大きかったので、同じように最初の週末に集中した作品だけと比べる。伸びは secondWeekendUsd ÷ openingUsd。",
+                "maxGrowth": 1.7,
+                "note": "『エンドゲーム』は2026年の再上映の分を除いた額、『ブランド・ニュー・デイ』は上映中のため2026年12月時点の額です。"
+            },
             "groupLabels": {
                 "marvel": "マーベル映画",
                 "other": "ほかの実写シリーズ"
@@ -201,7 +221,7 @@
                 "mid": 0.5,
                 "high": 0.75
             },
-            "quantileNote": "『エンドゲーム』は2026年の再上映の分を除いた額、『ブランド・ニュー・デイ』は上映中のため2026年12月時点の額です。",
+            "quantileNote": "",
             "comparables": [
                 {
                     "title": "アベンジャーズ／エンドゲーム",
@@ -212,6 +232,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 2188700000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Screen Daily（2019年5月5日）",
+                            "url": "https://screendaily.com/box-office/avengers-endgame-becomes-second-highest-global-release-ever-on-219bn-update/5139037.article"
                         }
                     ],
                     "finalUsd": 2799000000,
@@ -234,6 +261,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 1670000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "TheWrap（2026年8月9日）",
+                            "url": "https://www.thewrap.com/creative-content/movies/spider-man-brand-new-day-second-weekend-box-office/"
+                        }
+                    ],
                     "finalUsd": 2540668328,
                     "finalSources": [
                         {
@@ -252,6 +286,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 1160000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Box Office Mojo（2018年5月6日）",
+                            "url": "https://www.boxofficemojo.com/article/ed3428910084/"
                         }
                     ],
                     "finalUsd": 2048359754,
@@ -274,6 +315,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 1050000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Box Office Mojo（2021年12月26日）",
+                            "url": "https://www.boxofficemojo.com/article/ed3312518148/"
+                        }
+                    ],
                     "finalUsd": 1922598800,
                     "finalSources": [
                         {
@@ -292,6 +340,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 908400000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Yahoo Entertainment（2017年4月23日）",
+                            "url": "https://www.yahoo.com/entertainment/fate-furious-continues-dominate-global-box-office-908-171313266.html"
                         }
                     ],
                     "finalUsd": 1238764765,
@@ -314,6 +369,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 1090500000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Box Office Mojo（2015年12月27日）",
+                            "url": "https://www.boxofficemojo.com/article/ed3462398980/"
+                        }
+                    ],
                     "finalUsd": 2068223624,
                     "finalSources": [
                         {
@@ -332,6 +394,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 981300000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Screen Daily（2015年6月21日）",
+                            "url": "https://www.screendaily.com/box-office/jurassic-world-nears-1bn-global/5089607.article"
                         }
                     ],
                     "finalUsd": 1671537444,
@@ -354,6 +423,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 832500000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Box Office Mojo（2011年7月）",
+                            "url": "https://www.boxofficemojo.com/article/ed1903952900/"
+                        }
+                    ],
                     "finalUsd": 1342139727,
                     "finalSources": [
                         {
@@ -372,6 +448,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 760200000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Yahoo Entertainment（Deadline、2019年3月17日）",
+                            "url": "https://www.yahoo.com/entertainment/captain-marvel-nears-500m-overseas-160858872.html"
                         }
                     ],
                     "finalUsd": 1128274794,
@@ -394,6 +477,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 688100000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Screen Daily（2022年5月15日）",
+                            "url": "https://www.screendaily.com/news/doctor-strange-2-tops-global-box-office-reaches-688m-after-two-weekends-firestarter-fizzles-with-5-9m-debut/5170589.article"
+                        }
+                    ],
                     "finalUsd": 955775804,
                     "finalSources": [
                         {
@@ -412,6 +502,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 745400000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Screen Daily（2017年12月24日）",
+                            "url": "https://www.screendaily.com/box-office/star-wars-the-last-jedi-surges-to-745-4m-worldwide/5125227.article"
                         }
                     ],
                     "finalUsd": 1332539889,
@@ -434,6 +531,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 824000000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Screen Daily（2024年8月4日）",
+                            "url": "https://www.screendaily.com/news/deadpool-and-wolverine-hits-824m-at-global-box-office-trap-opens-with-20m/5195983.article"
+                        }
+                    ],
                     "finalUsd": 1338073645,
                     "finalSources": [
                         {
@@ -454,6 +558,13 @@
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
                         }
                     ],
+                    "secondWeekendUsd": 855400000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Yahoo News UK（Deadline、2022年12月25日）",
+                            "url": "https://uk.news.yahoo.com/avatar-way-water-tops-850m-181040319.html"
+                        }
+                    ],
                     "finalUsd": 2334484620,
                     "finalSources": [
                         {
@@ -472,6 +583,13 @@
                         {
                             "name": "Wikipedia（公開時の興収の一覧）",
                             "url": "https://en.wikipedia.org/wiki/List_of_highest-grossing_openings_for_films"
+                        }
+                    ],
+                    "secondWeekendUsd": 682900000,
+                    "secondWeekendSources": [
+                        {
+                            "name": "Box Office Mojo（2016年4月3日）",
+                            "url": "https://www.boxofficemojo.com/article/ed2858419204/"
                         }
                     ],
                     "finalUsd": 873637528,

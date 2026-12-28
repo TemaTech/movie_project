@@ -176,20 +176,73 @@ class OpeningForecastTest extends TestCase
     public function test_repository_global_config_covers_every_comparable_with_sources(): void
     {
         $doomsday = OpeningForecast::load(null, ForecastMarket::Global)['tmdb-1003596'];
-        $this->assertSame('openingWeekend', $doomsday['latest']['period']);
+        $this->assertSame('secondWeekend', $doomsday['latest']['period']);
         $this->assertCount(14, $doomsday['comparables']);
         foreach ($doomsday['comparables'] as $row) {
             // 選び方（最初の週末までに4億ドル以上）を守る
             $this->assertGreaterThanOrEqual(400_000_000, $row['openingAmount'], $row['title']);
-            $this->assertGreaterThan($row['openingAmount'], $row['finalAmount'], $row['title']);
-            foreach (array_merge($row['openingSources'], $row['finalSources']) as $source) {
-                $this->assertStringStartsWith('https://', $source['url']);
+            $this->assertGreaterThan($row['openingAmount'], $row['secondWeekendAmount'], $row['title']);
+            $this->assertGreaterThan($row['secondWeekendAmount'], $row['finalAmount'], $row['title']);
+            foreach (['openingSources', 'secondWeekendSources', 'finalSources'] as $key) {
+                $this->assertNotEmpty($row[$key], $row['title']);
+                foreach ($row[$key] as $source) {
+                    $this->assertStringStartsWith('https://', $source['url']);
+                }
             }
         }
 
         $forecast = OpeningForecast::compute($doomsday, [], $this->today(), ForecastMarket::Global);
         $this->assertNotNull($forecast);
         $this->assertSame(ForecastMarket::Global, $forecast['market']);
+        // 2週目までの伸びが1.7倍以下の5本だけと比べ、この作品自身もその条件に入る
+        $this->assertEqualsCanonicalizing([
+            'ワイルド・スピード ICE BREAK',
+            'キャプテン・マーベル',
+            'ドクター・ストレンジ／マルチバース・オブ・マッドネス',
+            'スター・ウォーズ／最後のジェダイ',
+            'バットマン vs スーパーマン ジャスティスの誕生',
+        ], array_column($forecast['comparables'], 'title'));
+        $this->assertCount(9, $forecast['similar']['dissimilar']);
+        $this->assertLessThanOrEqual($forecast['similar']['maxGrowth'], $forecast['similar']['growth']);
+    }
+
+    public function test_similar_growth_filters_comparables_and_keeps_the_unfiltered_range(): void
+    {
+        $forecast = OpeningForecast::compute($this->globalConfig(), [], $this->today(), ForecastMarket::Global);
+
+        // 伸び 1.5・1.6・1.7 倍の3本（倍率 1.2, 1.4, 1.6）だけ。1.7倍ちょうどは入れる
+        $this->assertSame(['作品0', '作品1', '作品2'], array_column($forecast['comparables'], 'title'));
+        $this->assertSame(['作品3', '作品4'], array_column($forecast['similar']['dissimilar'], 'title'));
+        $this->assertEqualsWithDelta(1.4, $forecast['scenarios']['mid']['multiplier'], 1e-9);
+        $this->assertSame(2_100_000_000, $forecast['scenarios']['mid']['amount']);
+        $this->assertEqualsWithDelta(1.5, $forecast['similar']['growth'], 1e-9);
+        // 5本すべてなら倍率 1.2, 1.4, 1.6, 2, 3 の中央値
+        $this->assertSame(2_400_000_000, $forecast['similar']['allScenarios']['mid']['amount']);
+    }
+
+    public function test_second_weekend_base_without_filter_uses_every_comparable(): void
+    {
+        $config = $this->globalConfig();
+        unset($config['similar']);
+        $forecast = OpeningForecast::compute($config, [], $this->today(), ForecastMarket::Global);
+
+        $this->assertNull($forecast['similar']);
+        $this->assertCount(5, $forecast['comparables']);
+        $this->assertSame(2_400_000_000, $forecast['scenarios']['mid']['amount']);
+    }
+
+    public function test_broken_similar_condition_or_missing_period_value_is_not_shown(): void
+    {
+        foreach ([1.7, 'すこし', [], ['maxGrowth' => 'すこし'], ['maxGrowth' => 1], ['maxGrowth' => 1.55]] as $similar) {
+            $config = $this->globalConfig();
+            $config['similar'] = $similar;
+            $this->assertNull(OpeningForecast::compute($config, [], $this->today(), ForecastMarket::Global));
+        }
+
+        // 2回目の週末までの額が無い作品は使わない。最初の週末の額で代わりに計算しない
+        $config = $this->globalConfig();
+        unset($config['comparables'][0]['secondWeekendAmount']);
+        $this->assertNull(OpeningForecast::compute($config, [], $this->today(), ForecastMarket::Global));
     }
 
     public function test_opening_period_and_currency_must_match_the_market(): void
@@ -203,6 +256,34 @@ class OpeningForecastTest extends TestCase
                 $this->assertNull(OpeningForecast::compute($config, [], $this->today(), $other));
             }
         }
+    }
+
+    /**
+     * 2回目の週末までの額を基準にし、伸び1.7倍以下の作品だけと比べる設定。
+     *
+     * @return array<string, mixed>
+     */
+    private function globalConfig(): array
+    {
+        $comparables = [];
+        foreach ([[1.5, 1.2], [1.6, 1.4], [1.7, 1.6], [1.8, 2], [2, 3]] as $i => [$growth, $multiplier]) {
+            $second = (int) round(1_000_000_000 * $growth);
+            $comparables[] = [
+                'title' => '作品'.$i,
+                'openingAmount' => 1_000_000_000,
+                'secondWeekendAmount' => $second,
+                'finalAmount' => (int) round($second * $multiplier),
+            ];
+        }
+
+        return [
+            'movieId' => 'tmdb-target',
+            'title' => 'テスト作品',
+            'showUntil' => '2027-03-31',
+            'latest' => ['period' => 'secondWeekend', 'amount' => 1_500_000_000, 'openingAmount' => 1_000_000_000],
+            'similar' => ['maxGrowth' => 1.7],
+            'comparables' => $comparables,
+        ];
     }
 
     private function today(): CarbonImmutable

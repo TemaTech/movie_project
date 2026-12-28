@@ -2,6 +2,8 @@
 
 namespace App\Services\Series;
 
+use App\Services\BoxOffice\Insights;
+
 class SeriesCatalog
 {
     /**
@@ -240,7 +242,7 @@ class SeriesCatalog
                 }
                 $yen = (int) $film['boxOffice'];
                 $extra['boxOffice'] = $yen;
-                $extra['revenue'] = number_format($yen / 100000000, 1).'億円';
+                $extra['revenue'] = Insights::formatAmount($yen, true);
                 $extra['indexable'] = true;
                 break;
             }
@@ -344,7 +346,7 @@ class SeriesCatalog
                 'title' => $title,
                 'rank' => null,
                 'inRanking' => false,
-                'revenue' => $boxOffice ? number_format($boxOffice / 100000000, 1).'億円' : '不明',
+                'revenue' => $boxOffice ? Insights::formatAmount((int) $boxOffice, true) : '不明',
                 'boxOffice' => $boxOffice ?? 0,
                 'releaseDate' => $releaseDate,
                 'releaseYear' => $year,
@@ -385,7 +387,7 @@ class SeriesCatalog
             'boxOffice' => $boxOffice,
             'revenue' => $unreleased
                 ? '公開予定'
-                : ($boxOffice ? number_format($boxOffice / 100000000, 1).'億円' : '不明'),
+                : ($boxOffice ? Insights::formatAmount((int) $boxOffice, true) : '不明'),
             'revenueBillion' => $unreleased ? null : $revenueBillion,
             'rank' => $inRanking ? $rank : null,
             'metric' => $metric,
@@ -725,7 +727,7 @@ class SeriesCatalog
 
         $index = $unknownIndexes[0];
         $films[$index]['boxOffice'] = $remainder;
-        $films[$index]['revenue'] = number_format($remainder / 100000000, 1).'億円';
+        $films[$index]['revenue'] = Insights::formatAmount($remainder, true);
         $films[$index]['metric'] = JapanBoxOfficeAmount::METRIC_BOX_OFFICE;
         $films[$index]['unclear'] = false;
 

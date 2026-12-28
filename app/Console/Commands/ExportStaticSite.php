@@ -522,7 +522,7 @@ class ExportStaticSite extends Command
             'revenueBillion' => $revenueBillion,
             'productionCountry' => $isJapan ? ($movie->production_country ?? '日本') : null,
             'revenue' => $this->revenueLabel((int) $movie->box_office, $isJapan, $inRanking),
-            'revenueYen' => $isJapan ? null : number_format($movie->box_office * $usdJpy / 100000000, 1).'億円',
+            'revenueYen' => $isJapan ? null : Insights::formatAmount((int) round($movie->box_office * $usdJpy), true),
             'analysis' => $movie->ai_analysis,
             'sourceUrl' => $movie->data_source_url,
             'updatedAt' => $movie->last_updated
@@ -537,9 +537,7 @@ class ExportStaticSite extends Command
             return $inRanking ? ($isJapan ? '0.0億円' : '0.00億ドル') : '不明';
         }
 
-        return $isJapan
-            ? number_format($boxOffice / 100000000, 1).'億円'
-            : number_format($boxOffice / 100000000, 2).'億ドル';
+        return Insights::formatAmount($boxOffice, $isJapan);
     }
 
     private function resolvePosterPath(GlobalMovie|JapaneseMovie $movie): ?string
@@ -3752,7 +3750,7 @@ HTML;
     private function heroGrowthRow(array $movie): string
     {
         $momentum = is_array($movie['momentum'] ?? null) ? $movie['momentum'] : [];
-        // 上映が終わった作品の小さな訂正や、表示の桁より小さい伸び（+0.00億ドル）は出さない
+        // 上映が終わった作品の伸びや、ゼロに見える伸びは出さない
         if (empty($movie['isActive']) || empty($momentum['deltaLabel']) || preg_match('/[1-9]/', (string) $momentum['deltaLabel']) !== 1) {
             return '';
         }

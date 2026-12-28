@@ -719,6 +719,40 @@ class SeriesExportTest extends TestCase
         $this->assertStringContainsString('1作品、合計5.00億ドル', $html);
     }
 
+    public function test_world_series_keeps_small_nonzero_film_revenue(): void
+    {
+        $catalog = SeriesCatalog::world([[
+            'id' => 'tmdb-8587',
+            'title' => 'ライオン・キング',
+            'rank' => 70,
+            'inRanking' => true,
+            'boxOffice' => 968_511_805,
+            'revenue' => '9.69億ドル',
+            'releaseDate' => '1994-06-15',
+            'releaseYear' => 1994,
+            'collectionId' => 94032,
+            'collectionName' => 'The Lion King Collection',
+        ]], [[
+            'id' => 'tmdb-11430',
+            'title' => 'ライオン・キング3 ハクナ・マタタ',
+            'rank' => null,
+            'inRanking' => false,
+            'boxOffice' => 1_465,
+            'releaseDate' => '2004-02-10',
+            'releaseYear' => 2004,
+            'collectionId' => 94032,
+            'collectionName' => 'The Lion King Collection',
+        ]]);
+
+        $series = $catalog['series'][0];
+        $html = $this->invoke('seriesDetailHtml', $series, $catalog);
+
+        $this->assertStringContainsString('1,465ドル', $html);
+        $this->assertStringNotContainsString('0.00億ドル', $html);
+        $this->assertSame('1,465ドル', $this->invoke('usdLabel', 1_465));
+        $this->assertSame('22万円', $this->invoke('yenLabel', 219_750));
+    }
+
     public function test_world_collection_slugs_are_unique_and_not_generic(): void
     {
         $catalog = SeriesCatalog::world([

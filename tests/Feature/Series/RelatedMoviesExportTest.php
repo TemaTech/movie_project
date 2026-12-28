@@ -181,6 +181,40 @@ class RelatedMoviesExportTest extends TestCase
         $this->assertStringContainsString('<dt>世界ランキング</dt><dd>圏外</dd>', $html);
     }
 
+    public function test_related_movies_keep_small_nonzero_revenue(): void
+    {
+        $hakuna = $this->film('tmdb-11430', 'ライオン・キング3 ハクナ・マタタ', '2004-02-10', 1_465, null, '1,465ドル');
+        $indexes = RelatedMovies::buildIndexes(
+            [[
+                'films' => [
+                    $this->film('tmdb-8587', 'ライオン・キング', '1994-06-15', 968_511_805, 70, '9.69億ドル'),
+                    $hakuna,
+                    $this->film('tmdb-420817', 'ライオン・キング', '2019-07-09', 1_657_124_452, 18, '16.57億ドル'),
+                ],
+            ]],
+            [],
+            [],
+            [],
+            [],
+        );
+
+        $html = $this->moviePageHtml([
+            'id' => 'tmdb-8587',
+            'title' => 'ライオン・キング',
+            'revenue' => '9.69億ドル',
+            'boxOffice' => 968_511_805,
+            'rank' => 70,
+            'inRanking' => true,
+            'collectionName' => 'The Lion King Collection',
+            'posterUrl' => '',
+            'genres' => [],
+        ], false, $indexes);
+
+        $this->assertStringContainsString('ライオン・キング3 ハクナ・マタタ', $html);
+        $this->assertStringContainsString('1,465ドル', $html);
+        $this->assertStringNotContainsString('0.00億ドル', $html);
+    }
+
     public function test_movie_page_omits_related_section_when_empty(): void
     {
         $html = $this->moviePageHtml([

@@ -184,6 +184,63 @@ class FetchGlobalBoxOfficeTest extends TestCase
         ]);
     }
 
+    public function test_ranking_film_falls_back_to_japanese_revenue_when_english_is_implausible(): void
+    {
+        // 英語の詳細は 1,465ドル。日本語の詳細が正しければそちらを、どちらも使えなければ載せない
+        $japanese = [31 => 80_000_000, 32 => 1_465];
+        Http::fake(function ($request) use ($japanese) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            foreach ($japanese as $tmdbId => $ja) {
+                if (str_contains($request->url(), '/movie/'.$tmdbId.'?')) {
+                    $revenue = ($query['language'] ?? '') === 'en-US' ? 1_465 : $ja;
+
+                    return Http::response($this->tmdbPayload($tmdbId, '作品'.$tmdbId, $revenue, 5_000, '2020-01-01'));
+                }
+            }
+
+            return Http::response('', 404);
+        });
+        $command = $this->command();
+
+        $this->assertSame(80_000_000, $this->invoke($command, 'buildMovieRecord', ['id' => 31], 1, [])['box_office'] ?? null);
+        $this->assertNull($this->invoke($command, 'buildMovieRecord', ['id' => 32], 2, []));
+    }
+
+    public function test_series_extra_with_implausibly_small_revenue_keeps_the_tmdb_value(): void
+    {
+        // [日本語, 英語, 保存する値]。英語に使える値があればそれを、無ければ TMDB の値のまま保存する
+        // （金額を出さないのは書き出しで決める）。日本語が 0 なら、英語の小さな値も残して「不明」と分かるようにする
+        $cases = [
+            990_001_430 => [1_465, 450_000, 450_000],
+            990_002_430 => [1_465, 1_465, 1_465],
+            990_003_430 => [0, 1_465, 1_465],
+        ];
+        Http::fake(function ($request) use ($cases) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            foreach ($cases as $tmdbId => [$japanese, $english]) {
+                if (str_contains($request->url(), '/movie/'.$tmdbId)) {
+                    $revenue = ($query['language'] ?? '') === 'en-US' ? $english : $japanese;
+
+                    return Http::response($this->tmdbPayload($tmdbId, 'ビデオ作品', $revenue, 500, '2004-02-10'));
+                }
+            }
+
+            return Http::response([], 404);
+        });
+        $command = $this->command();
+
+        try {
+            foreach ($cases as $tmdbId => [, , $expected]) {
+                $record = $this->invoke($command, 'buildSeriesExtraRecord', ['id' => $tmdbId, 'title' => 'ビデオ作品'], 'テスト シリーズ', 1);
+                $this->assertSame($expected, $record['box_office'], 'tmdb '.$tmdbId);
+            }
+        } finally {
+            foreach (array_keys($cases) as $tmdbId) {
+                @unlink(storage_path('app/tmdb-series/movies/'.$tmdbId.'.json'));
+            }
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */

@@ -3,6 +3,9 @@
 namespace Tests\Feature\BoxOffice;
 
 use App\Console\Commands\ExportStaticSite;
+use App\Models\GlobalMovie;
+use App\Models\JapaneseMovie;
+use App\Services\Series\SeriesCatalog;
 use Carbon\Carbon;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -105,6 +108,87 @@ class SeoExportTest extends TestCase
             $this->assertSame($name, $this->jsonLd($html)['name']);
             $this->assertStringNotContainsString('映画興行収入ランキング | MUBIRAN', $html);
         }
+    }
+
+    public function test_japan_origin_pages_are_written_as_their_own_static_pages(): void
+    {
+        config(['app.url' => 'https://mubiran.com']);
+        $japan = [
+            ['id' => 'jp-1', 'slug' => 'jp-1', 'rank' => 1, 'title' => '邦画1', 'revenue' => '400.0億円', 'origin' => 'hoga'],
+            ['id' => 'jp-2', 'slug' => 'jp-2', 'rank' => 2, 'title' => '洋画1', 'revenue' => '270.0億円', 'origin' => 'yoga'],
+            ['id' => 'jp-3', 'slug' => 'jp-3', 'rank' => 3, 'title' => '邦画2', 'revenue' => '200.0億円', 'origin' => 'hoga'],
+        ];
+        $output = sys_get_temp_dir().'/mubiran-japan-'.bin2hex(random_bytes(4));
+        mkdir($output);
+
+        try {
+            $this->invoke('exportJapanRankingPage', $output, $japan, '2027-01-02 15:13:02');
+            $hoga = (string) file_get_contents($output.'/japan/hoga/index.html');
+            $yoga = (string) file_get_contents($output.'/japan/yoga/index.html');
+            $parent = (string) file_get_contents($output.'/japan/index.html');
+        } finally {
+            foreach (['/japan/hoga', '/japan/yoga', '/japan'] as $sub) {
+                @unlink($output.$sub.'/index.html');
+                @rmdir($output.$sub);
+            }
+            @rmdir($output);
+        }
+
+        $title = '邦画 歴代興行収入ランキング（日本）TOP2【2027年最新】｜MUBIRAN';
+        $this->assertStringContainsString('<title>'.$title.'</title>', $hoga);
+        $this->assertStringContainsString('<meta property="og:title" content="'.$title.'">', $hoga);
+        $this->assertStringContainsString('<meta name="twitter:title" content="'.$title.'">', $hoga);
+        $this->assertStringContainsString('<link rel="canonical" href="https://mubiran.com/japan/hoga/">', $hoga);
+        $this->assertStringContainsString('<meta property="og:url" content="https://mubiran.com/japan/hoga/">', $hoga);
+        $this->assertStringContainsString('<h1 class="page-title">邦画 歴代興行収入ランキング（日本）</h1>', $hoga);
+        $this->assertSame(
+            '日本で公開された邦画の歴代興行収入ランキング。日本の歴代上位3作品のうち邦画2作品。1位は『邦画1』の400.0億円（2027年1月2日更新）。',
+            $this->metaDescription($hoga),
+        );
+        $this->assertSame($this->metaDescription($hoga), $this->ogDescription($hoga));
+        // JS なしでも邦画だけが、1位から振り直した順位で読める
+        $this->assertStringContainsString('<span class="ranking-static-rank">2</span> <a href="/movies/jp-3/">邦画2</a>', $hoga);
+        $this->assertStringNotContainsString('/movies/jp-2/', $this->bodyHtml($hoga));
+        $this->assertStringContainsString('製作国が日本の作品', $hoga);
+
+        $list = $this->jsonLd($hoga);
+        $this->assertSame('ItemList', $list['@type']);
+        $this->assertSame('邦画 歴代興行収入ランキング（日本）', $list['name']);
+        $this->assertSame([[1, '邦画1'], [2, '邦画2']], array_map(
+            fn (array $item): array => [$item['position'], $item['name']],
+            $list['itemListElement'],
+        ));
+
+        $this->assertStringContainsString('<title>洋画 歴代興行収入ランキング（日本）TOP1【2027年最新】｜MUBIRAN</title>', $yoga);
+        $this->assertStringContainsString('<link rel="canonical" href="https://mubiran.com/japan/yoga/">', $yoga);
+        $this->assertStringContainsString('<span class="ranking-static-rank">1</span> <a href="/movies/jp-2/">洋画1</a>', $yoga);
+        $this->assertStringContainsString('日本の歴代上位3作品のうち洋画1作品。', $this->metaDescription($yoga));
+
+        // /japan/ は変えず、新しいページへの通常のリンクを足す
+        $this->assertStringContainsString('<title>日本の歴代映画興行収入ランキングTOP3【2027年最新】｜MUBIRAN</title>', $parent);
+        $this->assertStringContainsString('<link rel="canonical" href="https://mubiran.com/japan/">', $parent);
+        $this->assertStringContainsString('<a href="/japan/hoga/">邦画ランキング</a>', $parent);
+        $this->assertStringContainsString('<a href="/japan/yoga/">洋画ランキング</a>', $parent);
+    }
+
+    public function test_movie_data_splits_japan_ranking_by_production_country(): void
+    {
+        $origins = [];
+        foreach (['日本', 'アメリカ', 'イギリス', '中国', null] as $country) {
+            $movie = new JapaneseMovie([
+                'movie_id' => 'jp-x',
+                'title' => '作品',
+                'box_office' => 10_000_000_000,
+                'genres' => [],
+                'is_active' => false,
+            ]);
+            $movie->production_country = $country;
+            $origins[] = $this->invoke('movieData', $movie, 1, true, true)['origin'];
+        }
+
+        $this->assertSame(['hoga', 'yoga', 'yoga', 'yoga', 'hoga'], $origins);
+        $global = new GlobalMovie(['movie_id' => 'tmdb-1', 'title' => '作品', 'box_office' => 2_000_000_000, 'genres' => [], 'is_active' => false]);
+        $this->assertNull($this->invoke('movieData', $global, 1, false, true)['origin']);
     }
 
     public function test_ranking_pages_show_sources_basis_and_update_date_below_the_list(): void
@@ -480,9 +564,11 @@ class SeoExportTest extends TestCase
         ]];
         $japan = [[
             'id' => 'jp-tmdb-280',
+            'origin' => 'yoga',
             'updatedAt' => '2026-08-31T21:00:00+09:00',
         ], [
             'id' => 'jp-tmdb-1545621',
+            'origin' => 'hoga',
         ]];
         $boardOnly = [[
             'id' => 'jp-board-only',
@@ -549,6 +635,8 @@ class SeoExportTest extends TestCase
         $this->assertSame([
             'https://mubiran.com/',
             'https://mubiran.com/japan/',
+            'https://mubiran.com/japan/hoga/',
+            'https://mubiran.com/japan/yoga/',
             'https://mubiran.com/now/',
             'https://mubiran.com/now/global/',
             'https://mubiran.com/about/',
@@ -855,40 +943,166 @@ class SeoExportTest extends TestCase
         $this->assertArrayNotHasKey('datePublished', $this->movieJsonLd($html));
     }
 
-    public function test_movie_page_does_not_round_tiny_box_office_to_zero(): void
+    public function test_movie_page_does_not_round_small_box_office_to_zero(): void
     {
-        config(['app.url' => 'https://mubiran.com']);
-        $dir = $this->detailDir('tmdb-11430', [
-            'title' => 'ライオン・キング3 ハクナ・マタタ',
-            'original_title' => 'The Lion King 1½',
-            'release_date' => '2004-02-10',
-        ]);
+        config(['app.url' => 'https://mubiran.com', 'box_office.usd_jpy' => 150]);
+        $html = $this->globalExtraMoviePage('tmdb-1', '小さな公開の作品', 250_000);
+
+        $this->assertStringContainsString('<title>小さな公開の作品 の興行収入 25万ドル | 世界ランキング圏外 - MUBIRAN</title>', $html);
+        $this->assertStringContainsString('<dt>興行収入</dt><dd>25万ドル</dd>', $html);
+        $this->assertStringContainsString('<dt>日本換算</dt><dd>0.4億円</dd>', $html);
+        $this->assertStringContainsString('25万ドル', $this->metaDescription($html));
+        $this->assertSame(250_000, $this->movieJsonLd($html)['boxOffice']['value'] ?? null);
+        $this->assertStringNotContainsString('0.00億ドル', $html);
+        $this->assertStringNotContainsString('0.0億円', $html);
+    }
+
+    public function test_movie_page_hides_implausibly_small_tmdb_box_office(): void
+    {
+        config(['app.url' => 'https://mubiran.com', 'box_office.usd_jpy' => 150]);
+        // TMDB に入っていた『ライオン・キング3 ハクナ・マタタ』（ビデオ発売）の世界興収。シリーズに入っている
+        $html = $this->globalExtraMoviePage('tmdb-11430', 'ライオン・キング3 ハクナ・マタタ', 1_465, true);
+
+        $this->assertStringContainsString('<title>ライオン・キング3 ハクナ・マタタ の興行収入 不明 | 世界ランキング圏外 - MUBIRAN</title>', $html);
+        $this->assertStringContainsString('<dt>興行収入</dt><dd>不明</dd>', $html);
+        $this->assertStringContainsString('<dt>日本換算</dt><dd>不明</dd>', $html);
+        $this->assertStringStartsWith('ライオン・キング3 ハクナ・マタタの世界興収は不明。', $this->metaDescription($html));
+        $this->assertSame($this->metaDescription($html), $this->ogDescription($html));
+        $this->assertSame($this->metaDescription($html), $this->twitterDescription($html));
+        $this->assertArrayNotHasKey('boxOffice', $this->movieJsonLd($html));
+        // 金額は出さないが、作品情報・シリーズ・関連作品があるので検索には残す
+        $this->assertStringContainsString('<meta name="robots" content="index, follow">', $html);
+        foreach (['1,465', '1465', '22万円', '0.0億円', '0.00億ドル'] as $amount) {
+            $this->assertStringNotContainsString($amount, $html);
+        }
+
+        // 検索に出すシリーズページに載っていなければ、ほかの金額不明の圏外作品と同じく検索から外す
+        $alone = $this->globalExtraMoviePage('tmdb-11430', 'ライオン・キング3 ハクナ・マタタ', 1_465);
+        $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $alone);
+    }
+
+    public function test_sitemap_keeps_series_films_whose_tmdb_box_office_was_withheld(): void
+    {
+        config(['app.url' => 'https://mubiran.com', 'box_office.usd_jpy' => 150]);
+        $command = $this->app->make(ExportStaticSite::class);
+        $ranking = [];
+        $extras = [];
+        // [TMDB の値, シリーズ, ランキング]: 小さすぎる値・2作のシリーズ / 小さすぎる値・シリーズなし /
+        // 小さすぎる値・1作だけのシリーズ（シリーズページは検索に出さない）/ 元から 0（ライオン・キング2 と同じ）/ 仮の値 / 小さな公開
+        foreach ([
+            'tmdb-8587' => [763_455_561, 94032, true],
+            'tmdb-11430' => [1_465, 94032, false],
+            'tmdb-2' => [1_465, null, false],
+            'tmdb-4' => [1_465, 555, false],
+            'tmdb-9732' => [0, 94032, false],
+            'tmdb-3' => [1_000_000_000, 94032, false],
+            'tmdb-1' => [250_000, null, false],
+        ] as $id => [$usd, $collection, $inRanking]) {
+            $movie = new GlobalMovie([
+                'movie_id' => $id,
+                'title' => $id,
+                'box_office' => $usd,
+                'release_date' => '2004-02-10',
+                'genres' => [],
+                'is_active' => false,
+            ]);
+            $movie->tmdb_collection_id = $collection;
+            $movie->tmdb_collection_name = 'コレクション'.$collection;
+            $data = $this->invoke('movieData', $movie, $inRanking ? 133 : null, false, $inRanking);
+            if ($inRanking) {
+                $ranking[] = $data;
+            } else {
+                $extras[] = $data;
+            }
+        }
+        // 書き出しと同じく、シリーズを組んでから「検索に出すシリーズページに載っているか」の印を付ける
+        $extras = SeriesCatalog::markWithheldFilmsInIndexableSeries($extras, SeriesCatalog::world($ranking, $extras));
+        $output = sys_get_temp_dir().'/mubiran-sitemap-'.bin2hex(random_bytes(4));
+        mkdir($output);
 
         try {
-            $html = $this->invoke('moviePageHtml', [
-                'id' => 'tmdb-11430',
-                'title' => 'ライオン・キング3 ハクナ・マタタ',
-                'originalTitle' => 'The Lion King 1½',
-                'revenue' => '1,465ドル',
-                'revenueYen' => '22万円',
-                'boxOffice' => 1_465,
-                'rank' => null,
-                'inRanking' => false,
-                'releaseDate' => '2004-02-10',
-                'updatedAt' => '2026-12-28T03:00:00+09:00',
-                'posterUrl' => '',
+            $reflection = new ReflectionMethod(ExportStaticSite::class, 'exportSitemap');
+            $reflection->invoke($command, $output, [], [], $extras);
+            $entries = $this->sitemapEntries((string) file_get_contents($output.'/sitemap.xml'));
+        } finally {
+            @unlink($output.'/sitemap.xml');
+            @rmdir($output);
+        }
+
+        $this->assertArrayHasKey('https://mubiran.com/movies/tmdb-11430/', $entries);
+        $this->assertArrayHasKey('https://mubiran.com/movies/tmdb-1/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-2/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-4/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-9732/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-3/', $entries);
+    }
+
+    public function test_world_series_keeps_films_whose_tmdb_box_office_was_withheld_as_unknown(): void
+    {
+        config(['box_office.usd_jpy' => 150]);
+        $films = [];
+        foreach ([
+            [8587, 'ライオン・キング', 763_455_561, true],
+            [11430, 'ライオン・キング3 ハクナ・マタタ', 1_465, false],
+            [9732, 'ライオン・キング2 シンバズ・プライド', 0, false],
+        ] as [$tmdbId, $title, $usd, $inRanking]) {
+            $movie = new GlobalMovie([
+                'movie_id' => 'tmdb-'.$tmdbId,
+                'tmdb_id' => $tmdbId,
+                'title' => $title,
+                'box_office' => $usd,
+                'release_date' => '2004-02-10',
                 'genres' => [],
-            ], false, $dir);
+                'is_active' => false,
+            ]);
+            $movie->tmdb_collection_id = 94032;
+            $movie->tmdb_collection_name = 'The Lion King Collection';
+            $films[] = $this->invoke('movieData', $movie, $inRanking ? 133 : null, false, $inRanking);
+        }
+
+        $catalog = SeriesCatalog::world([$films[0]], [$films[1], $films[2]]);
+        $series = $catalog['series'][0];
+
+        // 金額を外した作品は「不明」で残し、元から 0 の作品は今までどおり出さない
+        $this->assertSame(['tmdb-8587', 'tmdb-11430'], array_column($series['films'], 'id'));
+        $this->assertSame(0, $series['films'][1]['boxOffice']);
+        $this->assertSame('不明', $series['films'][1]['revenue']);
+        $this->assertSame(2, $series['filmCount']);
+        $this->assertSame(1, $series['knownCount']);
+        // 合計に小さすぎる値を足さない
+        $this->assertSame(763_455_561, $series['totalUsd']);
+        $this->assertSame('不明1作を除く', SeriesCatalog::excludedUnknownNote($series));
+        $this->assertTrue($series['indexable']);
+        $this->assertArrayHasKey('tmdb-11430', $catalog['movieLinks']);
+        $this->assertArrayNotHasKey('tmdb-9732', $catalog['movieLinks']);
+        $this->assertTrue(SeriesCatalog::filmHasDisplayableAmount($series['films'][1]));
+    }
+
+    /**
+     * 世界ランキング圏外の作品（シリーズで足した作品）を、書き出しと同じく movieData から作品ページにする。
+     */
+    private function globalExtraMoviePage(string $id, string $title, int $usd, bool $inIndexableSeries = false): string
+    {
+        $dir = $this->detailDir($id, ['title' => $title, 'release_date' => '2004-02-10']);
+        try {
+            $model = new GlobalMovie([
+                'movie_id' => $id,
+                'title' => $title,
+                'box_office' => $usd,
+                'release_date' => '2004-02-10',
+                'genres' => [],
+                'is_active' => false,
+                'last_updated' => '2026-12-28 03:00:00',
+            ]);
+            $movie = $this->invoke('movieData', $model, null, false, false);
+            if (! empty($movie['amountWithheld'])) {
+                $movie['inIndexableSeries'] = $inIndexableSeries;
+            }
+
+            return $this->invoke('moviePageHtml', $movie, false, $dir);
         } finally {
             $this->removeDetailDir($dir);
         }
-
-        $this->assertStringContainsString('<title>ライオン・キング3 ハクナ・マタタ の興行収入 1,465ドル | 世界ランキング圏外 - MUBIRAN</title>', $html);
-        $this->assertStringContainsString('<dt>興行収入</dt><dd>1,465ドル</dd>', $html);
-        $this->assertStringContainsString('<dt>日本換算</dt><dd>22万円</dd>', $html);
-        $this->assertStringContainsString('1,465ドル', $this->metaDescription($html));
-        $this->assertStringNotContainsString('0.00億ドル', $html);
-        $this->assertStringNotContainsString('0.0億円', $html);
     }
 
     public function test_movie_meta_appends_synopsis_only_within_the_character_budget(): void

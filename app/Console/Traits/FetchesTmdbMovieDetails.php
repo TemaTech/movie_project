@@ -7,6 +7,7 @@ use App\Models\JapaneseMovie;
 use App\Services\BoxOffice\HistoryRecorder;
 use App\Services\BoxOffice\MovieIdentity;
 use App\Services\BoxOffice\RegionalReleaseDate;
+use App\Services\BoxOffice\TmdbRevenue;
 use App\Services\Tmdb\TmdbClient;
 use Illuminate\Support\Facades\File;
 
@@ -523,6 +524,11 @@ trait FetchesTmdbMovieDetails
         $json = json_encode($export, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         File::ensureDirectoryExists(dirname($cachePath));
         File::put($cachePath, $json);
+        // 作品の小窓は、一覧の興収が不明なときにこの値を出す。公開する写しだけ、明らかに誤った値を 0 にする（控えは TMDB のまま）。
+        if (array_key_exists('revenue', $export)) {
+            $export['revenue'] = TmdbRevenue::usdOrZero($export['revenue']);
+            $json = json_encode($export, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
         File::ensureDirectoryExists($detailsDir);
         File::put("{$detailsDir}/{$movieId}.json", $json);
     }

@@ -4,6 +4,7 @@ namespace Tests\Feature\BoxOffice;
 
 use App\Console\Commands\ExportStaticSite;
 use App\Models\GlobalMovie;
+use App\Models\JapaneseMovie;
 use App\Services\BoxOffice\Insights;
 use App\Services\Series\RelatedMovies;
 use DateTimeImmutable;
@@ -511,10 +512,31 @@ class MoviePageHistoryTest extends TestCase
         $this->assertSame('不明', $this->invoke($command, 'usdLabel', 0));
     }
 
-    public function test_movie_data_formats_tiny_global_revenue(): void
+    public function test_movie_data_formats_small_global_revenue(): void
     {
         config(['box_office.usd_jpy' => 150]);
         $command = $this->app->make(ExportStaticSite::class);
+        $movie = new GlobalMovie([
+            'movie_id' => 'tmdb-1',
+            'tmdb_id' => 1,
+            'title' => '小さな公開の作品',
+            'box_office' => 120_000,
+            'genres' => [],
+            'is_active' => false,
+        ]);
+
+        $payload = $this->invoke($command, 'movieData', $movie, null, false, false);
+
+        $this->assertSame('12万ドル', $payload['revenue']);
+        $this->assertSame('0.2億円', $payload['revenueYen']);
+        $this->assertSame(120_000, $payload['boxOffice']);
+    }
+
+    public function test_movie_data_treats_implausibly_small_global_revenue_as_unknown(): void
+    {
+        config(['box_office.usd_jpy' => 150]);
+        $command = $this->app->make(ExportStaticSite::class);
+        // TMDB に入っていた『ライオン・キング3 ハクナ・マタタ』（ビデオ発売）の世界興収
         $movie = new GlobalMovie([
             'movie_id' => 'tmdb-11430',
             'tmdb_id' => 11430,
@@ -526,10 +548,43 @@ class MoviePageHistoryTest extends TestCase
 
         $payload = $this->invoke($command, 'movieData', $movie, null, false, false);
 
-        $this->assertSame('1,465ドル', $payload['revenue']);
-        $this->assertSame('22万円', $payload['revenueYen']);
-        $this->assertStringNotContainsString('0.00', $payload['revenue']);
-        $this->assertStringNotContainsString('0.0億円', $payload['revenueYen']);
+        $this->assertSame('不明', $payload['revenue']);
+        $this->assertNull($payload['revenueYen']);
+        $this->assertSame(0, $payload['boxOffice']);
+        $this->assertTrue($payload['amountWithheld']);
+        $this->assertSame('0.0', $payload['revenueBillion']);
+        $this->assertStringNotContainsString('1,465', json_encode($payload, JSON_UNESCAPED_UNICODE));
+
+        // 境目: 99,999ドルは不明、100,000ドルは出す
+        $movie->box_office = 99_999;
+        $this->assertSame('不明', $this->invoke($command, 'movieData', $movie, null, false, false)['revenue']);
+        $movie->box_office = 100_000;
+        $this->assertSame('10万ドル', $this->invoke($command, 'movieData', $movie, null, false, false)['revenue']);
+        $this->assertFalse($this->invoke($command, 'movieData', $movie, null, false, false)['amountWithheld']);
+
+        // 元から 0 の作品と仮の値は「金額を外した作品」にしない（検索から外す今の決まりのまま）
+        foreach ([0, 1_000_000_000] as $usd) {
+            $movie->box_office = $usd;
+            $this->assertFalse($this->invoke($command, 'movieData', $movie, null, false, false)['amountWithheld'], (string) $usd);
+        }
+    }
+
+    public function test_movie_data_keeps_small_japan_box_office_in_yen(): void
+    {
+        $command = $this->app->make(ExportStaticSite::class);
+        $movie = new JapaneseMovie([
+            'movie_id' => 'jp-1',
+            'title' => '日本の作品',
+            'box_office' => 50_000,
+            'genres' => [],
+            'is_active' => false,
+        ]);
+
+        $payload = $this->invoke($command, 'movieData', $movie, 1, true, true);
+
+        // 日本の興収は円（Wikipedia）なので、米ドルの基準は使わない
+        $this->assertSame(50_000, $payload['boxOffice']);
+        $this->assertNotSame('不明', $payload['revenue']);
     }
 
     public function test_movie_title_mentions_trajectory_only_when_the_section_is_shown(): void

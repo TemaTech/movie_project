@@ -118,6 +118,12 @@ class FetchJapaneseBoxOfficeTest extends TestCase
         // 国名の後ろに文字が続く書き方でも、既定値の「日本」にしない
         $variant = str_replace("\n|アメリカ\n", "\n|アメリカ合衆国\n", file_get_contents(self::FIXTURE));
         $this->assertSame('アメリカ', array_column($this->parse($variant), 'production_country', 'title')['ラスト サムライ']);
+
+        // 日本・アメリカ以外の国も読む。読めないと既定値の「日本」になり、邦画のページに入ってしまう
+        foreach (['ニュージーランド', 'カナダ', 'ドイツ', '台湾'] as $other) {
+            $variant = preg_replace('/(\[\[ラスト サムライ\]\]\n\|[^\n]*\n)\|アメリカ\n/u', "$1|{$other}<br />アメリカ\n", file_get_contents(self::FIXTURE), 1);
+            $this->assertSame($other, array_column($this->parse($variant), 'production_country', 'title')['ラスト サムライ'], $other);
+        }
     }
 
     public function test_linked_release_years_are_read(): void

@@ -5,6 +5,17 @@ const DECADE_LABELS = {
     older: 'それ以前',
 };
 
+// 日本ランキングの邦画・洋画。ページごとに URL を持つ（ExportStaticSite::JAPAN_ORIGIN_PAGES と揃える）。
+export const JAPAN_ORIGIN_PAGES = {
+    hoga: { label: '邦画', name: '邦画 歴代興行収入ランキング（日本）', path: '/japan/hoga/' },
+    yoga: { label: '洋画', name: '洋画 歴代興行収入ランキング（日本）', path: '/japan/yoga/' },
+};
+
+// 邦画・洋画で絞り込む日本ランキングなら、そのキー
+export function japanOrigin(filters) {
+    return filters.region === 'japan' && Object.prototype.hasOwnProperty.call(JAPAN_ORIGIN_PAGES, filters.origin || '') ? filters.origin : null;
+}
+
 const GENRE_MAP = {
     アニメーション: 'アニメ',
     サイエンスフィクション: 'SF',
@@ -61,8 +72,11 @@ function matchesYear(movie, year, currentYear) {
 
 export function filterMovies(movies, filters) {
     const currentYear = new Date().getFullYear();
+    const origin = japanOrigin(filters);
 
     return movies.filter((movie) => {
+        if (origin && movie.origin !== origin) return false;
+
         const categoryMatches = filters.category === 'all'
             || (filters.category === 'anime' && movie.isAnime)
             || (filters.category === 'live' && !movie.isAnime);
@@ -88,11 +102,25 @@ export function filterMovies(movies, filters) {
 
 export function activeFilterCount(filters) {
     let count = 0;
+    if (japanOrigin(filters)) count += 1;
     if (filters.category !== 'all') count += 1;
     if (filters.showingOnly) count += 1;
     if (filters.genres.length) count += filters.genres.length;
     if (filters.years.length) count += filters.years.length;
     return count;
+}
+
+// 日本ランキングだけに出す。選択肢はそのページへの通常のリンクにして、検索エンジンもたどれるようにする。
+function renderOriginSection(filters) {
+    if (filters.region !== 'japan') return '';
+    const current = japanOrigin(filters) || 'all';
+    const options = [['all', 'すべて', '/japan/'], ...Object.entries(JAPAN_ORIGIN_PAGES).map(([key, page]) => [key, page.label, page.path])];
+    return `<div class="filter-section">
+                    <h3 class="filter-section-title">邦画・洋画</h3>
+                    <div class="filter-chips">
+                        ${options.map(([key, label, path]) => `<a class="filter-chip ${current === key ? 'active' : ''}" data-origin="${key}" href="${path}">${label}</a>`).join('')}
+                    </div>
+                </div>`;
 }
 
 export function renderFilterModal(genres, filters) {
@@ -120,6 +148,7 @@ export function renderFilterModal(genres, filters) {
                         }).join('')}
                     </div>
                 </div>
+                ${renderOriginSection(filters)}
                 <div class="filter-section">
                     <h3 class="filter-section-title">公開状況</h3>
                     <div class="filter-chips">
@@ -224,6 +253,16 @@ export function bindFilterModal(filters, onApply) {
         });
     });
 
+    document.querySelectorAll('.filter-chip[data-origin]').forEach((chip) => {
+        chip.addEventListener('click', (event) => {
+            // 新しいタブで開くなどはリンクのまま。ふつうのクリックはほかの条件と一緒に「絞り込む」で反映する。
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            document.querySelectorAll('.filter-chip[data-origin]').forEach((item) => item.classList.remove('active'));
+            chip.classList.add('active');
+        });
+    });
+
     document.querySelectorAll('.filter-chip[data-showing]').forEach((chip) => {
         chip.addEventListener('click', (event) => {
             if (event.target.tagName === 'INPUT') return;
@@ -262,6 +301,8 @@ export function bindFilterModal(filters, onApply) {
     resetBtn?.addEventListener('click', () => {
         document.querySelectorAll('.filter-chip[data-category]').forEach((chip) => chip.classList.remove('active'));
         document.querySelector('.filter-chip[data-category="all"]')?.classList.add('active');
+        document.querySelectorAll('.filter-chip[data-origin]').forEach((chip) => chip.classList.remove('active'));
+        document.querySelector('.filter-chip[data-origin="all"]')?.classList.add('active');
         document.querySelectorAll('.filter-chip[data-showing], .filter-chip[data-genre], .filter-chip[data-year]').forEach((chip) => {
             chip.classList.remove('active');
             const checkbox = chip.querySelector('input[type="checkbox"]');
@@ -275,11 +316,12 @@ export function bindFilterModal(filters, onApply) {
     form?.addEventListener('submit', (event) => {
         event.preventDefault();
         const category = document.querySelector('.filter-chip[data-category].active')?.dataset.category || 'all';
+        const origin = document.querySelector('.filter-chip[data-origin].active')?.dataset.origin || filters.origin || 'all';
         const showingOnly = Boolean(document.querySelector('.filter-chip[data-showing].active'));
         const genres = [...document.querySelectorAll('.filter-chip[data-genre].active')].map((chip) => chip.dataset.genre);
         const years = [...document.querySelectorAll('.filter-chip[data-year].active')].map((chip) => chip.dataset.year);
         const matchMode = document.querySelector('.match-mode-option.active')?.dataset.mode || 'and';
-        onApply({ ...filters, category, showingOnly, genres, years, matchMode });
+        onApply({ ...filters, origin, category, showingOnly, genres, years, matchMode });
         closeModal();
     });
 }

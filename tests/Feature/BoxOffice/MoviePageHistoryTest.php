@@ -551,6 +551,7 @@ class MoviePageHistoryTest extends TestCase
         $this->assertSame('不明', $payload['revenue']);
         $this->assertNull($payload['revenueYen']);
         $this->assertSame(0, $payload['boxOffice']);
+        $this->assertTrue($payload['amountWithheld']);
         $this->assertSame('0.0', $payload['revenueBillion']);
         $this->assertStringNotContainsString('1,465', json_encode($payload, JSON_UNESCAPED_UNICODE));
 
@@ -559,6 +560,13 @@ class MoviePageHistoryTest extends TestCase
         $this->assertSame('不明', $this->invoke($command, 'movieData', $movie, null, false, false)['revenue']);
         $movie->box_office = 100_000;
         $this->assertSame('10万ドル', $this->invoke($command, 'movieData', $movie, null, false, false)['revenue']);
+        $this->assertFalse($this->invoke($command, 'movieData', $movie, null, false, false)['amountWithheld']);
+
+        // 元から 0 の作品と仮の値は「金額を外した作品」にしない（検索から外す今の決まりのまま）
+        foreach ([0, 1_000_000_000] as $usd) {
+            $movie->box_office = $usd;
+            $this->assertFalse($this->invoke($command, 'movieData', $movie, null, false, false)['amountWithheld'], (string) $usd);
+        }
     }
 
     public function test_movie_data_keeps_small_japan_box_office_in_yen(): void

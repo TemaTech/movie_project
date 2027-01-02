@@ -26,6 +26,15 @@ final class TmdbRevenue
     }
 
     /**
+     * 0 より大きいのに小さすぎる値か。金額は出さないが、作品の記録はある（TMDB が何か値を入れている）。
+     * 元から 0 の作品や仮の値とは分けて扱う（シリーズに残し、検索にも載せる）。
+     */
+    public static function isImplausiblySmall(int|float|string|null $usd): bool
+    {
+        return is_numeric($usd) && (int) $usd > 0 && (int) $usd < self::MIN_PLAUSIBLE_USD;
+    }
+
+    /**
      * 使える値ならそのまま、使えない値なら 0（不明）を返す。
      */
     public static function usdOrZero(int|float|string|null $usd): int

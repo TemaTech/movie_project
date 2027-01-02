@@ -13,7 +13,7 @@ export const JAPAN_ORIGIN_PAGES = {
 
 // 邦画・洋画で絞り込む日本ランキングなら、そのキー
 export function japanOrigin(filters) {
-    return filters.region === 'japan' && Object.hasOwn(JAPAN_ORIGIN_PAGES, filters.origin || '') ? filters.origin : null;
+    return filters.region === 'japan' && Object.prototype.hasOwnProperty.call(JAPAN_ORIGIN_PAGES, filters.origin || '') ? filters.origin : null;
 }
 
 const GENRE_MAP = {

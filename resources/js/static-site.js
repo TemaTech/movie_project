@@ -206,7 +206,7 @@ function parseStateFromUrl() {
     } else if (path === '/japan' || params.get('tab') === 'japan') {
         next.view = 'ranking';
         next.region = 'japan';
-    } else if (path.startsWith('/japan/') && Object.hasOwn(JAPAN_ORIGIN_PAGES, path.slice('/japan/'.length))) {
+    } else if (path.startsWith('/japan/') && Object.prototype.hasOwnProperty.call(JAPAN_ORIGIN_PAGES, path.slice('/japan/'.length))) {
         // /japan/hoga/・/japan/yoga/ は、邦画・洋画を選んだ日本ランキング
         next.view = 'ranking';
         next.region = 'japan';

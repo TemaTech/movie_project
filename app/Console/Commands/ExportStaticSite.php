@@ -233,6 +233,7 @@ class ExportStaticSite extends Command
         $this->exportRobotsTxt($output);
         $japanSeries = SeriesCatalog::japan($japan);
         $worldSeries = SeriesCatalog::world($global, $globalExtras);
+        $globalExtras = SeriesCatalog::markWithheldFilmsInIndexableSeries($globalExtras, $worldSeries);
         $japanBrands = BrandCatalog::japan($japan);
         $worldBrands = BrandCatalog::world($global);
         $this->hydrateSeriesMedia($japanSeries, $output.'/data/details');
@@ -541,6 +542,8 @@ class ExportStaticSite extends Command
             'isActive' => $isActive,
             'isAnime' => in_array('アニメ', $rawGenres, true) || in_array('アニメーション', $rawGenres, true),
             'boxOffice' => $boxOffice,
+            // TMDB に小さすぎる値があって金額を外した作品（元から 0 の作品とは分ける）
+            'amountWithheld' => ! $isJapan && TmdbRevenue::isImplausiblySmall($movie->box_office),
             'revenueBillion' => $revenueBillion,
             'productionCountry' => $isJapan ? ($movie->production_country ?? '日本') : null,
             // 日本ランキングの邦画・洋画の別（JAPAN_ORIGIN_PAGES のキー）。共同製作は最初に書かれた国で分ける。
@@ -714,14 +717,11 @@ class ExportStaticSite extends Command
         if (is_array($detail)) {
             $existing = File::exists($detailsPath) ? json_decode(File::get($detailsPath), true) : null;
             $replacingRealWithStub = is_array($existing) && empty($existing['stub']) && ! empty($detail['stub']);
-            if (! $replacingRealWithStub) {
-                $json = json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (! $replacingRealWithStub && empty($detail['stub'])) {
+                $this->writeMovieDetailFiles($cachePath, $detailsDir, $id, $detail);
+            } elseif (! $replacingRealWithStub) {
                 File::ensureDirectoryExists($detailsDir);
-                File::put($detailsPath, $json);
-                if (empty($detail['stub'])) {
-                    File::ensureDirectoryExists(dirname($cachePath));
-                    File::put($cachePath, $json);
-                }
+                File::put($detailsPath, json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             } elseif (is_array($existing)) {
                 $detail = $existing;
             }
@@ -877,7 +877,7 @@ TXT;
     private function moviesForClientPayload(array $movies): array
     {
         return array_map(function (array $movie) {
-            unset($movie['pageHistory'], $movie['collectionId'], $movie['collectionName'], $movie['inRanking']);
+            unset($movie['pageHistory'], $movie['collectionId'], $movie['collectionName'], $movie['inRanking'], $movie['amountWithheld']);
 
             return $movie;
         }, $movies);

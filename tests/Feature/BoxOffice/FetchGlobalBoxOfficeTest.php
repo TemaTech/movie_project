@@ -206,15 +206,20 @@ class FetchGlobalBoxOfficeTest extends TestCase
         $this->assertNull($this->invoke($command, 'buildMovieRecord', ['id' => 32], 2, []));
     }
 
-    public function test_series_extra_with_implausibly_small_revenue_is_saved_as_unknown(): void
+    public function test_series_extra_with_implausibly_small_revenue_keeps_the_tmdb_value(): void
     {
-        // 日本語の詳細は 1,465ドル、英語の詳細は 45万ドル・1,465ドル
-        $cases = [990_001_430 => [450_000, 450_000], 990_002_430 => [1_465, 0]];
+        // [日本語, 英語, 保存する値]。英語に使える値があればそれを、無ければ TMDB の値のまま保存する
+        // （金額を出さないのは書き出しで決める）。日本語が 0 なら、英語の小さな値も残して「不明」と分かるようにする
+        $cases = [
+            990_001_430 => [1_465, 450_000, 450_000],
+            990_002_430 => [1_465, 1_465, 1_465],
+            990_003_430 => [0, 1_465, 1_465],
+        ];
         Http::fake(function ($request) use ($cases) {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
-            foreach ($cases as $tmdbId => [$english]) {
+            foreach ($cases as $tmdbId => [$japanese, $english]) {
                 if (str_contains($request->url(), '/movie/'.$tmdbId)) {
-                    $revenue = ($query['language'] ?? '') === 'en-US' ? $english : 1_465;
+                    $revenue = ($query['language'] ?? '') === 'en-US' ? $english : $japanese;
 
                     return Http::response($this->tmdbPayload($tmdbId, 'ビデオ作品', $revenue, 500, '2004-02-10'));
                 }
@@ -225,7 +230,7 @@ class FetchGlobalBoxOfficeTest extends TestCase
         $command = $this->command();
 
         try {
-            foreach ($cases as $tmdbId => [, $expected]) {
+            foreach ($cases as $tmdbId => [, , $expected]) {
                 $record = $this->invoke($command, 'buildSeriesExtraRecord', ['id' => $tmdbId, 'title' => 'ビデオ作品'], 'テスト シリーズ', 1);
                 $this->assertSame($expected, $record['box_office'], 'tmdb '.$tmdbId);
             }

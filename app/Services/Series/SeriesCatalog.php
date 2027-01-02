@@ -104,16 +104,23 @@ class SeriesCatalog
             $displayName = WorldSeriesNames::display((int) $collection['id'], (string) $collection['name']);
             $total = 0;
             $known = 0;
+            $withheldCount = 0;
             $rows = [];
             foreach ($films as $film) {
                 $yenOrUsd = (int) ($film['boxOffice'] ?? 0);
                 $unreleased = self::filmIsUnreleased($film);
                 $hasFigure = ! $unreleased && $yenOrUsd > 0 && $yenOrUsd !== 1_000_000_000;
-                if (! $hasFigure) {
+                // TMDB の小さすぎる値で金額を外した作品は、「不明」としてシリーズに残す（合計には入れない）
+                $withheld = ! $unreleased && ! $hasFigure && ! empty($film['amountWithheld']);
+                if (! $hasFigure && ! $withheld) {
                     continue;
                 }
-                $total += $yenOrUsd;
-                $known++;
+                if ($hasFigure) {
+                    $total += $yenOrUsd;
+                    $known++;
+                } else {
+                    $withheldCount++;
+                }
                 $inRanking = ($film['inRanking'] ?? true) && is_numeric($film['rank'] ?? null) && (int) $film['rank'] <= 200;
                 $rows[] = [
                     'id' => $film['id'] ?? null,
@@ -123,7 +130,8 @@ class SeriesCatalog
                     'originalTitle' => $film['originalTitle'] ?? '',
                     'releaseYear' => $film['releaseYear'] ?? null,
                     'releaseDate' => $film['releaseDate'] ?? null,
-                    'boxOffice' => $yenOrUsd,
+                    'boxOffice' => $hasFigure ? $yenOrUsd : 0,
+                    'amountWithheld' => $withheld,
                     'revenue' => $film['revenue'] ?? null,
                     'revenueBillion' => $film['revenueBillion'] ?? null,
                     'revenueYen' => $film['revenueYen'] ?? null,
@@ -161,7 +169,8 @@ class SeriesCatalog
                 'collectionId' => $collection['id'],
                 'filmCount' => count($rows),
                 'knownCount' => $known,
-                'excludedUnknownCount' => 0,
+                // 合計に入れていない「不明」の作品の数（合計のそばに「不明1作を除く」と出す）
+                'excludedUnknownCount' => $withheldCount,
                 'totalYen' => null,
                 'totalUsd' => $totalUsd,
                 'reportedTotalYen' => null,
@@ -623,7 +632,8 @@ class SeriesCatalog
         }
         $boxOffice = is_numeric($film['boxOffice'] ?? null) ? (int) $film['boxOffice'] : 0;
 
-        return $boxOffice > 0;
+        // 小さすぎる値で金額を外した作品は、「不明」の行として出す
+        return $boxOffice > 0 || ! empty($film['amountWithheld']);
     }
 
     public static function filmIsUnreleased(array $film, ?\DateTimeInterface $now = null): bool
@@ -811,6 +821,35 @@ class SeriesCatalog
     }
 
     /**
+     * 金額を外した作品（amountWithheld）に、検索に出すシリーズページに載っているかの印を付ける。
+     *
+     * @param  list<array<string, mixed>>  $movies
+     * @param  array{series: list<array<string, mixed>>}  $catalog
+     * @return list<array<string, mixed>>
+     */
+    public static function markWithheldFilmsInIndexableSeries(array $movies, array $catalog): array
+    {
+        $listed = [];
+        foreach ($catalog['series'] as $series) {
+            if (empty($series['indexable'])) {
+                continue;
+            }
+            foreach ($series['films'] ?? [] as $film) {
+                if (! empty($film['amountWithheld']) && isset($film['id'])) {
+                    $listed[(string) $film['id']] = true;
+                }
+            }
+        }
+        foreach ($movies as $index => $movie) {
+            if (! empty($movie['amountWithheld'])) {
+                $movies[$index]['inIndexableSeries'] = isset($listed[(string) ($movie['id'] ?? '')]);
+            }
+        }
+
+        return $movies;
+    }
+
+    /**
      * @param  array<string, mixed>  $movie
      */
     public static function movieIsIndexable(array $movie): bool
@@ -822,6 +861,12 @@ class SeriesCatalog
         }
         if (array_key_exists('indexable', $movie)) {
             return (bool) $movie['indexable'];
+        }
+        // TMDB の小さすぎる値で金額を外した作品は、検索に出すシリーズページに載っていれば
+        // 作品情報・シリーズ・関連作品がそろうので検索に残す（markWithheldFilmsInIndexableSeries で印を付ける）。
+        // 元から 0 や仮の値の圏外作品（amountWithheld なし）は、下の決まりのまま外す。
+        if (! empty($movie['amountWithheld']) && ! empty($movie['inIndexableSeries'])) {
+            return true;
         }
         if (! empty($movie['inRanking']) && is_numeric($movie['rank'] ?? null) && (int) $movie['rank'] > 0) {
             return true;

@@ -526,9 +526,10 @@ class FetchGlobalBoxOffice extends Command
             $this->warn(sprintf('シリーズ作品 %d の詳細を取得できませんでした。コレクションの作品名のみ残します', $tmdbId));
         }
 
-        // 仮の値・小さすぎる値（TmdbRevenue）と、世界歴代1位を超える値は不明（0）として保存する
-        $revenue = TmdbRevenue::usdOrZero($details['revenue'] ?? 0);
-        if ($revenue > 3_000_000_000) {
+        // 仮の値と、世界歴代1位を超える値は不明（0）として保存する。
+        // 小さすぎる値（TmdbRevenue）はそのまま保存し、金額を出さないことは書き出しで決める（作品はシリーズに残す）。
+        $revenue = (int) ($details['revenue'] ?? 0);
+        if ($revenue === TmdbRevenue::PLACEHOLDER_USD || $revenue > 3_000_000_000) {
             $revenue = 0;
         }
 
@@ -611,7 +612,9 @@ class FetchGlobalBoxOffice extends Command
             if (is_array($english)) {
                 if ($details === null) {
                     $details = $english;
-                } elseif (TmdbRevenue::isPlausible($english['revenue'] ?? 0)) {
+                } elseif (TmdbRevenue::isPlausible($english['revenue'] ?? 0)
+                    || ((int) ($details['revenue'] ?? 0) <= 0 && (int) ($english['revenue'] ?? 0) > 0)) {
+                    // 日本語が 0 なら英語の小さな値も残す。書き出しで「不明」として扱い、作品を検索に残すため
                     $details['revenue'] = $english['revenue'];
                     $details['belongs_to_collection'] = $details['belongs_to_collection']
                         ?? ($english['belongs_to_collection'] ?? null);

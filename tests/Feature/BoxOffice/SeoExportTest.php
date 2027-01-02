@@ -960,35 +960,63 @@ class SeoExportTest extends TestCase
     public function test_movie_page_hides_implausibly_small_tmdb_box_office(): void
     {
         config(['app.url' => 'https://mubiran.com', 'box_office.usd_jpy' => 150]);
-        // TMDB に入っていた『ライオン・キング3 ハクナ・マタタ』（ビデオ発売）の世界興収
-        $html = $this->globalExtraMoviePage('tmdb-11430', 'ライオン・キング3 ハクナ・マタタ', 1_465);
+        // TMDB に入っていた『ライオン・キング3 ハクナ・マタタ』（ビデオ発売）の世界興収。シリーズに入っている
+        $html = $this->globalExtraMoviePage('tmdb-11430', 'ライオン・キング3 ハクナ・マタタ', 1_465, true);
 
         $this->assertStringContainsString('<title>ライオン・キング3 ハクナ・マタタ の興行収入 不明 | 世界ランキング圏外 - MUBIRAN</title>', $html);
         $this->assertStringContainsString('<dt>興行収入</dt><dd>不明</dd>', $html);
         $this->assertStringContainsString('<dt>日本換算</dt><dd>不明</dd>', $html);
         $this->assertStringStartsWith('ライオン・キング3 ハクナ・マタタの世界興収は不明。', $this->metaDescription($html));
         $this->assertSame($this->metaDescription($html), $this->ogDescription($html));
+        $this->assertSame($this->metaDescription($html), $this->twitterDescription($html));
         $this->assertArrayNotHasKey('boxOffice', $this->movieJsonLd($html));
-        $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $html);
+        // 金額は出さないが、作品情報・シリーズ・関連作品があるので検索には残す
+        $this->assertStringContainsString('<meta name="robots" content="index, follow">', $html);
         foreach (['1,465', '1465', '22万円', '0.0億円', '0.00億ドル'] as $amount) {
             $this->assertStringNotContainsString($amount, $html);
         }
+
+        // 検索に出すシリーズページに載っていなければ、ほかの金額不明の圏外作品と同じく検索から外す
+        $alone = $this->globalExtraMoviePage('tmdb-11430', 'ライオン・キング3 ハクナ・マタタ', 1_465);
+        $this->assertStringContainsString('<meta name="robots" content="noindex, follow">', $alone);
     }
 
-    public function test_sitemap_leaves_out_movies_whose_tmdb_box_office_is_implausible(): void
+    public function test_sitemap_keeps_series_films_whose_tmdb_box_office_was_withheld(): void
     {
         config(['app.url' => 'https://mubiran.com', 'box_office.usd_jpy' => 150]);
         $command = $this->app->make(ExportStaticSite::class);
+        $ranking = [];
         $extras = [];
-        foreach (['tmdb-11430' => 1_465, 'tmdb-1' => 250_000] as $id => $usd) {
-            $extras[] = $this->invoke('movieData', new GlobalMovie([
+        // [TMDB の値, シリーズ, ランキング]: 小さすぎる値・2作のシリーズ / 小さすぎる値・シリーズなし /
+        // 小さすぎる値・1作だけのシリーズ（シリーズページは検索に出さない）/ 元から 0（ライオン・キング2 と同じ）/ 仮の値 / 小さな公開
+        foreach ([
+            'tmdb-8587' => [763_455_561, 94032, true],
+            'tmdb-11430' => [1_465, 94032, false],
+            'tmdb-2' => [1_465, null, false],
+            'tmdb-4' => [1_465, 555, false],
+            'tmdb-9732' => [0, 94032, false],
+            'tmdb-3' => [1_000_000_000, 94032, false],
+            'tmdb-1' => [250_000, null, false],
+        ] as $id => [$usd, $collection, $inRanking]) {
+            $movie = new GlobalMovie([
                 'movie_id' => $id,
                 'title' => $id,
                 'box_office' => $usd,
+                'release_date' => '2004-02-10',
                 'genres' => [],
                 'is_active' => false,
-            ]), null, false, false);
+            ]);
+            $movie->tmdb_collection_id = $collection;
+            $movie->tmdb_collection_name = 'コレクション'.$collection;
+            $data = $this->invoke('movieData', $movie, $inRanking ? 133 : null, false, $inRanking);
+            if ($inRanking) {
+                $ranking[] = $data;
+            } else {
+                $extras[] = $data;
+            }
         }
+        // 書き出しと同じく、シリーズを組んでから「検索に出すシリーズページに載っているか」の印を付ける
+        $extras = SeriesCatalog::markWithheldFilmsInIndexableSeries($extras, SeriesCatalog::world($ranking, $extras));
         $output = sys_get_temp_dir().'/mubiran-sitemap-'.bin2hex(random_bytes(4));
         mkdir($output);
 
@@ -1001,15 +1029,23 @@ class SeoExportTest extends TestCase
             @rmdir($output);
         }
 
-        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-11430/', $entries);
+        $this->assertArrayHasKey('https://mubiran.com/movies/tmdb-11430/', $entries);
         $this->assertArrayHasKey('https://mubiran.com/movies/tmdb-1/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-2/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-4/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-9732/', $entries);
+        $this->assertArrayNotHasKey('https://mubiran.com/movies/tmdb-3/', $entries);
     }
 
-    public function test_world_series_leaves_out_films_whose_tmdb_box_office_is_implausible(): void
+    public function test_world_series_keeps_films_whose_tmdb_box_office_was_withheld_as_unknown(): void
     {
         config(['box_office.usd_jpy' => 150]);
         $films = [];
-        foreach ([[8587, 'ライオン・キング', 763_455_561, true], [11430, 'ライオン・キング3 ハクナ・マタタ', 1_465, false]] as [$tmdbId, $title, $usd, $inRanking]) {
+        foreach ([
+            [8587, 'ライオン・キング', 763_455_561, true],
+            [11430, 'ライオン・キング3 ハクナ・マタタ', 1_465, false],
+            [9732, 'ライオン・キング2 シンバズ・プライド', 0, false],
+        ] as [$tmdbId, $title, $usd, $inRanking]) {
             $movie = new GlobalMovie([
                 'movie_id' => 'tmdb-'.$tmdbId,
                 'tmdb_id' => $tmdbId,
@@ -1024,23 +1060,32 @@ class SeoExportTest extends TestCase
             $films[] = $this->invoke('movieData', $movie, $inRanking ? 133 : null, false, $inRanking);
         }
 
-        $catalog = SeriesCatalog::world([$films[0]], [$films[1]]);
+        $catalog = SeriesCatalog::world([$films[0]], [$films[1], $films[2]]);
         $series = $catalog['series'][0];
 
-        $this->assertSame(['tmdb-8587'], array_column($series['films'], 'id'));
+        // 金額を外した作品は「不明」で残し、元から 0 の作品は今までどおり出さない
+        $this->assertSame(['tmdb-8587', 'tmdb-11430'], array_column($series['films'], 'id'));
+        $this->assertSame(0, $series['films'][1]['boxOffice']);
+        $this->assertSame('不明', $series['films'][1]['revenue']);
+        $this->assertSame(2, $series['filmCount']);
+        $this->assertSame(1, $series['knownCount']);
+        // 合計に小さすぎる値を足さない
         $this->assertSame(763_455_561, $series['totalUsd']);
-        // 1作品だけのシリーズは、ページを残して検索対象から外す（既存の決まり）
-        $this->assertFalse($series['indexable']);
+        $this->assertSame('不明1作を除く', SeriesCatalog::excludedUnknownNote($series));
+        $this->assertTrue($series['indexable']);
+        $this->assertArrayHasKey('tmdb-11430', $catalog['movieLinks']);
+        $this->assertArrayNotHasKey('tmdb-9732', $catalog['movieLinks']);
+        $this->assertTrue(SeriesCatalog::filmHasDisplayableAmount($series['films'][1]));
     }
 
     /**
      * 世界ランキング圏外の作品（シリーズで足した作品）を、書き出しと同じく movieData から作品ページにする。
      */
-    private function globalExtraMoviePage(string $id, string $title, int $usd): string
+    private function globalExtraMoviePage(string $id, string $title, int $usd, bool $inIndexableSeries = false): string
     {
         $dir = $this->detailDir($id, ['title' => $title, 'release_date' => '2004-02-10']);
         try {
-            $movie = $this->invoke('movieData', new GlobalMovie([
+            $model = new GlobalMovie([
                 'movie_id' => $id,
                 'title' => $title,
                 'box_office' => $usd,
@@ -1048,7 +1093,11 @@ class SeoExportTest extends TestCase
                 'genres' => [],
                 'is_active' => false,
                 'last_updated' => '2026-12-28 03:00:00',
-            ]), null, false, false);
+            ]);
+            $movie = $this->invoke('movieData', $model, null, false, false);
+            if (! empty($movie['amountWithheld'])) {
+                $movie['inIndexableSeries'] = $inIndexableSeries;
+            }
 
             return $this->invoke('moviePageHtml', $movie, false, $dir);
         } finally {

@@ -21,6 +21,7 @@ class MovieDetailExportTest extends TestCase
             'jp-lion-king-2019',
             'tmdb-1084244',
             'test-revenue-tiny',
+            'test-series-revenue-tiny',
         ] as $movieId) {
             File::delete(storage_path("app/static-details/{$movieId}.json"));
         }
@@ -214,6 +215,31 @@ class MovieDetailExportTest extends TestCase
         $this->assertSame(0, $detail['revenue']);
         $this->assertSame('ライオン・キング3 ハクナ・マタタ', $detail['title']);
         // 控えは TMDB の値のまま残し、基準を変えたときに取り直さなくて済むようにする
+        $cached = json_decode(File::get(storage_path("app/static-details/{$movieId}.json")), true);
+        $this->assertSame(1465, $cached['revenue']);
+    }
+
+    public function test_series_movie_detail_copy_hides_implausibly_small_revenue(): void
+    {
+        $movieId = 'test-series-revenue-tiny';
+        $this->writeCache($movieId, [
+            'title' => 'ライオン・キング3 ハクナ・マタタ',
+            'revenue' => 1465,
+            'budget' => 0,
+        ]);
+
+        $detailsDir = storage_path('framework/testing/movie-details');
+        $method = new ReflectionMethod(ExportStaticSite::class, 'hydrateSeriesMovie');
+        $method->setAccessible(true);
+        $method->invoke($this->app->make(ExportStaticSite::class), [
+            'id' => $movieId,
+            'tmdbId' => 11430,
+            'posterUrl' => '',
+        ], $detailsDir);
+
+        // シリーズの作品も、公開する JSON には明らかに誤った興収を残さない（控えは TMDB のまま）
+        $detail = json_decode(File::get("{$detailsDir}/{$movieId}.json"), true);
+        $this->assertSame(0, $detail['revenue']);
         $cached = json_decode(File::get(storage_path("app/static-details/{$movieId}.json")), true);
         $this->assertSame(1465, $cached['revenue']);
     }

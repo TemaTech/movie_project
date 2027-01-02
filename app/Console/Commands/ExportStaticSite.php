@@ -18,6 +18,7 @@ use App\Services\BoxOffice\TrendForecastChart;
 use App\Services\BoxOffice\RankingRace;
 use App\Services\BoxOffice\RegionalReleaseDate;
 use App\Services\BoxOffice\TheatricalRun;
+use App\Services\BoxOffice\TmdbRevenue;
 use App\Services\News\BoxOfficeNewsMatcher;
 use App\Services\News\YahooBoxOfficeNews;
 use App\Services\Series\BrandCatalog;
@@ -111,6 +112,16 @@ class ExportStaticSite extends Command
 
     /** 予想は無いが「興収の推移」欄がある作品ページの title に足す言葉。 */
     private const TRAJECTORY_SEO_LABEL = '推移';
+
+    /**
+     * 日本ランキングを邦画・洋画で絞り込んだページ（/japan/hoga/ など）。
+     * 分け方は Wikipedia の表の製作国（最初に書かれた国）が日本かどうか（movieData の origin）。
+     * キーと名前は static-site.js の JAPAN_ORIGIN_PAGES と揃える。
+     */
+    private const JAPAN_ORIGIN_PAGES = [
+        'hoga' => ['label' => '邦画', 'name' => '邦画 歴代興行収入ランキング（日本）'],
+        'yoga' => ['label' => '洋画', 'name' => '洋画 歴代興行収入ランキング（日本）'],
+    ];
 
     private ?ShareImage $shareImage = null;
 
@@ -502,9 +513,12 @@ class ExportStaticSite extends Command
         }
 
         $usdJpy = $this->usdJpy();
+        // 世界の興収は TMDB の値。明らかに小さすぎる値は、金額を出さずに「不明」と同じに扱う（並び・合計・サイトマップも 0 と同じ）。
+        $boxOffice = $isJapan ? (int) $movie->box_office : TmdbRevenue::usdOrZero($movie->box_office);
+        $knownAmount = $boxOffice > 0 && $boxOffice !== TmdbRevenue::PLACEHOLDER_USD;
         $revenueBillion = $isJapan
-            ? number_format($movie->box_office / 100000000, 1)
-            : number_format($movie->box_office * $usdJpy / 100000000, 1);
+            ? number_format($boxOffice / 100000000, 1)
+            : number_format($boxOffice * $usdJpy / 100000000, 1);
 
         $dbTitle = $movie->title;
         $title = $this->titleMap()[$dbTitle] ?? $dbTitle;
@@ -526,11 +540,14 @@ class ExportStaticSite extends Command
             'posterUrl' => $poster,
             'isActive' => $isActive,
             'isAnime' => in_array('アニメ', $rawGenres, true) || in_array('アニメーション', $rawGenres, true),
-            'boxOffice' => (int) $movie->box_office,
+            'boxOffice' => $boxOffice,
             'revenueBillion' => $revenueBillion,
             'productionCountry' => $isJapan ? ($movie->production_country ?? '日本') : null,
-            'revenue' => $this->revenueLabel((int) $movie->box_office, $isJapan, $inRanking),
-            'revenueYen' => $isJapan ? null : Insights::formatAmount((int) round($movie->box_office * $usdJpy), true),
+            // 日本ランキングの邦画・洋画の別（JAPAN_ORIGIN_PAGES のキー）。共同製作は最初に書かれた国で分ける。
+            'origin' => $isJapan ? (($movie->production_country ?? '日本') === '日本' ? 'hoga' : 'yoga') : null,
+            'revenue' => $this->revenueLabel($boxOffice, $isJapan, $inRanking),
+            // 金額が分からない作品に「0.0億円」と出さない
+            'revenueYen' => $isJapan || ! $knownAmount ? null : Insights::formatAmount((int) round($boxOffice * $usdJpy), true),
             'analysis' => $movie->ai_analysis,
             'sourceUrl' => $movie->data_source_url,
             'updatedAt' => $movie->last_updated
@@ -1380,6 +1397,41 @@ XML);
     {
         File::ensureDirectoryExists($output.'/japan');
         File::put($output.'/japan/index.html', $this->indexHtml('/japan/', $japan, $updatedAt));
+        foreach (array_keys(self::JAPAN_ORIGIN_PAGES) as $origin) {
+            File::ensureDirectoryExists($output.'/japan/'.$origin);
+            File::put(
+                $output.'/japan/'.$origin.'/index.html',
+                $this->indexHtml('/japan/'.$origin.'/', $this->japanOriginMovies($japan, $origin), $updatedAt, null, count($japan)),
+            );
+        }
+    }
+
+    /**
+     * 日本ランキングから邦画・洋画だけを抜き出し、順位を1から振り直す（JS の絞り込みと同じ順位）。
+     *
+     * @param  list<array<string, mixed>>  $japan
+     * @return list<array<string, mixed>>
+     */
+    private function japanOriginMovies(array $japan, string $origin): array
+    {
+        $movies = array_values(array_filter($japan, fn (array $movie): bool => ($movie['origin'] ?? null) === $origin));
+        foreach ($movies as $index => $movie) {
+            $movies[$index]['rank'] = $index + 1;
+        }
+
+        return $movies;
+    }
+
+    /**
+     * /japan/hoga/ のようなパスなら、JAPAN_ORIGIN_PAGES のキー。
+     */
+    private function japanOriginFromPath(string $path): ?string
+    {
+        if (preg_match('#^/japan/([a-z]+)/?$#', $path, $matches) !== 1) {
+            return null;
+        }
+
+        return isset(self::JAPAN_ORIGIN_PAGES[$matches[1]]) ? $matches[1] : null;
     }
 
     /**
@@ -3027,7 +3079,16 @@ HTML;
             'lastmod' => $this->latestMovieAsOfTimestamp($japan, $japanLastUpdated),
             'changefreq' => 'daily',
             'priority' => '0.9',
-        ], [
+        ]];
+        foreach (array_keys(self::JAPAN_ORIGIN_PAGES) as $origin) {
+            $urls[] = [
+                'loc' => "{$baseUrl}/japan/{$origin}/",
+                'lastmod' => $this->latestMovieAsOfTimestamp($this->japanOriginMovies($japan, $origin), $japanLastUpdated),
+                'changefreq' => 'daily',
+                'priority' => '0.8',
+            ];
+        }
+        array_push($urls, [
             'loc' => "{$baseUrl}/now/",
             'lastmod' => $this->nowUpdatedAt($japanInsights, $moviesById, $japanLastUpdated),
             'changefreq' => 'daily',
@@ -3047,7 +3108,7 @@ HTML;
             'lastmod' => null,
             'changefreq' => 'monthly',
             'priority' => '0.3',
-        ]];
+        ]);
 
         foreach ($seriesUrls as $seriesUrl) {
             if (is_array($seriesUrl) && isset($seriesUrl['loc'])) {
@@ -3408,16 +3469,27 @@ HTML;
      */
     private function movieBoxOfficeJsonLd(array $movie, bool $isJapan): ?array
     {
-        $amount = (int) ($movie['boxOffice'] ?? 0);
-        if ($amount <= 0) {
+        if (! $this->hasKnownBoxOffice($movie, $isJapan)) {
             return null;
         }
 
         return [
             '@type' => 'MonetaryAmount',
             'currency' => $isJapan ? 'JPY' : 'USD',
-            'value' => $amount,
+            'value' => (int) $movie['boxOffice'],
         ];
+    }
+
+    /**
+     * 作品の興収が分かっているか。世界（TMDB の米ドル）は小さすぎる値と仮の値を不明とみなす。
+     *
+     * @param  array<string, mixed>  $movie
+     */
+    private function hasKnownBoxOffice(array $movie, bool $isJapan): bool
+    {
+        $amount = $movie['boxOffice'] ?? 0;
+
+        return $isJapan ? (int) $amount > 0 : TmdbRevenue::isPlausible($amount);
     }
 
     /**
@@ -3559,7 +3631,10 @@ HTML;
         $eRankLabel = $this->h($rankLabel);
         $eRankValue = $this->h($rankValue);
         $eRevenue = $this->h($movie['revenue']);
-        $eRevenueYen = $this->h($isJapan ? ($movie['revenue'] ?? '-') : ($movie['revenueYen'] ?? '-'));
+        // 世界の興収が不明な作品は revenueYen が null（movieData）。換算も「不明」と出す。
+        $eRevenueYen = $this->h($isJapan
+            ? ($movie['revenue'] ?? '-')
+            : ($movie['revenueYen'] ?? ($this->hasKnownBoxOffice($movie, false) ? '-' : '不明')));
         $yenRow = $isJapan ? '' : "<div><dt>日本換算</dt><dd>{$eRevenueYen}</dd></div>\n            ";
         $eReleaseDate = $this->h($this->formatReleaseDate($releaseDate));
         $history = is_array($movie['pageHistory'] ?? null) ? $movie['pageHistory'] : [];
@@ -4613,8 +4688,12 @@ HTML;
     /**
      * @param  list<array<string, mixed>>  $movies
      */
-    private function rankingSeoName(bool $isJapan): string
+    private function rankingSeoName(bool $isJapan, ?string $origin = null): string
     {
+        if ($isJapan && $origin !== null && isset(self::JAPAN_ORIGIN_PAGES[$origin])) {
+            return self::JAPAN_ORIGIN_PAGES[$origin]['name'];
+        }
+
         return $isJapan ? '日本の歴代映画興行収入ランキング' : '世界の歴代映画興行収入ランキング';
     }
 
@@ -4636,30 +4715,34 @@ HTML;
     }
 
     /**
-     * / と /japan/ の title。日付は入れず年だけにする（日付は description と画面に出す）。
+     * /・/japan/・/japan/hoga/ などの title。日付は入れず年だけにする（日付は description と画面に出す）。
      * 日本は掲載件数を「TOP200」のように付ける。件数はデータの実件数。
      *
      * @param  list<array<string, mixed>>  $movies
      */
-    private function rankingSeoTitle(array $movies, bool $isJapan, ?string $updatedAt): string
+    private function rankingSeoTitle(array $movies, bool $isJapan, ?string $updatedAt, ?string $origin = null): string
     {
         $count = count($movies);
         $top = $isJapan && $count > 0 ? 'TOP'.$count : '';
 
-        return $this->rankingSeoName($isJapan).$top.'【'.$this->rankingSeoYear($updatedAt).'年最新】｜MUBIRAN';
+        return $this->rankingSeoName($isJapan, $origin).$top.'【'.$this->rankingSeoYear($updatedAt).'年最新】｜MUBIRAN';
     }
 
     /**
      * ランキング表の下の出典・集計基準・更新日の注記。文言とリンク先は /about/ に合わせる。
      */
-    private function rankingSourceNoteHtml(bool $isJapan, ?string $updatedAt): string
+    private function rankingSourceNoteHtml(bool $isJapan, ?string $updatedAt, ?string $origin = null): string
     {
         $wikiUrl = 'https://ja.wikipedia.org/wiki/'.rawurlencode('日本歴代興行成績上位の映画一覧');
         $ccUrl = 'https://creativecommons.org/licenses/by-sa/4.0/deed.ja';
         $tmdbLink = '<a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">TMDB（The Movie Database）</a>';
 
         if ($isJapan) {
-            $basis = '集計の基準: 日本国内の歴代興行収入（円）。邦画・洋画を含みます。';
+            $basis = match ($origin) {
+                'hoga' => '集計の基準: 日本国内の歴代興行収入（円）の上位作品のうち、製作国が日本の作品。',
+                'yoga' => '集計の基準: 日本国内の歴代興行収入（円）の上位作品のうち、製作国が日本以外の作品。共同製作は最初に書かれた国で分けています。',
+                default => '集計の基準: 日本国内の歴代興行収入（円）。邦画・洋画を含みます。',
+            };
             $source = '出典: 日本の歴代興行収入は Wikipedia『<a href="'.$this->h($wikiUrl).'" target="_blank" rel="noreferrer">日本歴代興行成績上位の映画一覧</a>』（<a href="'.$this->h($ccUrl).'" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>）。作品情報・ポスターは '.$tmdbLink.'。';
         } else {
             $basis = '集計の基準: 全世界の累計興行収入（米ドル）。';
@@ -4677,12 +4760,25 @@ HTML;
             .'</aside>';
     }
 
-    private function rankingStaticHtml(array $movies, bool $isJapan, ?string $updatedAt): string
+    private function rankingStaticHtml(array $movies, bool $isJapan, ?string $updatedAt, ?string $origin = null, ?int $japanTotal = null): string
     {
-        $heading = $this->rankingSeoName($isJapan);
-        $intro = $this->rankingIntro($movies, $updatedAt);
+        $heading = $this->rankingSeoName($isJapan, $origin);
+        $intro = ($origin !== null ? $this->japanOriginLead($origin, count($movies), $japanTotal) : '')
+            .$this->rankingIntro($movies, $updatedAt);
         $otherHref = $isJapan ? '/' : '/japan/';
         $otherLabel = $this->rankingSeoName(! $isJapan);
+        // 日本ランキング・邦画・洋画のページどうしを通常のリンクでつなぐ（今いるページは除く）
+        $japanLinks = '';
+        if ($isJapan) {
+            if ($origin !== null) {
+                $japanLinks .= '<a href="/japan/">'.$this->h($this->rankingSeoName(true)).'</a> · ';
+            }
+            foreach (self::JAPAN_ORIGIN_PAGES as $key => $page) {
+                if ($key !== $origin) {
+                    $japanLinks .= '<a href="/japan/'.$key.'/">'.$this->h($page['label'].'ランキング').'</a> · ';
+                }
+            }
+        }
         $items = '';
         foreach ($movies as $movie) {
             $slug = $this->movieSlug((string) ($movie['slug'] ?? $movie['id'] ?? ''));
@@ -4699,8 +4795,8 @@ HTML;
             .'<h1 class="page-title">'.$this->h($heading).'</h1>'
             .'<p class="ranking-static-intro">'.$this->h($intro).'</p>'
             .'<ol class="ranking-static-list">'."\n".$items.'</ol>'
-            .$this->rankingSourceNoteHtml($isJapan, $updatedAt)
-            .'<p class="ranking-static-switch"><a href="'.$this->h($otherHref).'">'.$this->h($otherLabel).'</a>'
+            .$this->rankingSourceNoteHtml($isJapan, $updatedAt, $origin)
+            .'<p class="ranking-static-switch">'.$japanLinks.'<a href="'.$this->h($otherHref).'">'.$this->h($otherLabel).'</a>'
             .' · <a href="'.($isJapan ? '/now/' : '/now/global/').'">公開中の興行収入</a>'
             .' · <a href="/series/">シリーズ興行収入</a></p>'
             .$this->popularSeriesHtml($isJapan)
@@ -4752,7 +4848,7 @@ HTML;
     /**
      * @param  list<array<string, mixed>>  $movies
      */
-    private function rankingItemListJson(array $movies, bool $isJapan): string
+    private function rankingItemListJson(array $movies, bool $isJapan, ?string $origin = null): string
     {
         $baseUrl = rtrim(config('app.url'), '/');
         $elements = [];
@@ -4777,7 +4873,7 @@ HTML;
         $json = json_encode([
             '@context' => 'https://schema.org',
             '@type' => 'ItemList',
-            'name' => $this->rankingSeoName($isJapan),
+            'name' => $this->rankingSeoName($isJapan, $origin),
             'itemListElement' => $elements,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
 
@@ -5203,13 +5299,14 @@ HTML;
      * @param  array<string, mixed>|null  $nowPayload
      * @return array{title: string, description: string, canonical: string, jsonLd: string, appHtml: string}
      */
-    private function indexMeta(string $path, array $rankingMovies = [], ?string $rankingUpdated = null, ?array $nowPayload = null): array
+    private function indexMeta(string $path, array $rankingMovies = [], ?string $rankingUpdated = null, ?array $nowPayload = null, ?int $japanTotal = null): array
     {
         $baseUrl = rtrim(config('app.url'), '/');
         $canonical = $this->encodeUrlPath($baseUrl.($path === '/' ? '/' : rtrim($path, '/').'/'));
         $isNowGlobal = $path === '/now/global' || $path === '/now/global/';
         $isNow = str_starts_with($path, '/now');
-        $isJapanRanking = $path === '/japan' || $path === '/japan/';
+        $origin = $this->japanOriginFromPath($path);
+        $isJapanRanking = $path === '/japan' || $path === '/japan/' || $origin !== null;
         $isRanking = ! $isNow && ($path === '/' || $isJapanRanking);
         $nowPayload ??= ['board' => [], 'today' => [], 'milestones' => [], 'disclaimer' => $this->nowDisclaimer($isNowGlobal)];
 
@@ -5221,6 +5318,10 @@ HTML;
             $nowUpdatedAt = is_string($nowPayload['updatedAt'] ?? null) ? $nowPayload['updatedAt'] : null;
             $title = $this->nowJapanSeoTitle($nowUpdatedAt);
             $description = $this->nowJapanSeoDescription($nowUpdatedAt);
+        } elseif ($origin !== null) {
+            $title = $this->rankingSeoTitle($rankingMovies, true, $rankingUpdated, $origin);
+            $description = $this->japanOriginLead($origin, count($rankingMovies), $japanTotal)
+                .$this->rankingIntro($rankingMovies, $rankingUpdated);
         } elseif ($isJapanRanking) {
             $title = $this->rankingSeoTitle($rankingMovies, true, $rankingUpdated);
             $description = '日本の歴代映画興行収入ランキング（邦画・洋画）。'.$this->rankingIntro($rankingMovies, $rankingUpdated);
@@ -5234,23 +5335,37 @@ HTML;
             'description' => $description,
             'canonical' => $canonical,
             'jsonLd' => $isRanking
-                ? $this->rankingItemListJson($rankingMovies, $isJapanRanking)
+                ? $this->rankingItemListJson($rankingMovies, $isJapanRanking, $origin)
                 : ($isNow ? $this->nowItemListJson($nowPayload, $isNowGlobal) : ''),
             'appHtml' => $isRanking
-                ? $this->rankingStaticHtml($rankingMovies, $isJapanRanking, $rankingUpdated)
+                ? $this->rankingStaticHtml($rankingMovies, $isJapanRanking, $rankingUpdated, $origin, $japanTotal)
                 : ($isNow ? $this->nowStaticHtml($nowPayload, $isNowGlobal) : ''),
         ];
+    }
+
+    /**
+     * 邦画・洋画ページの説明の書き出し。日本の歴代ランキングの上位から抜き出した一覧だと分かるようにする。
+     */
+    private function japanOriginLead(string $origin, int $count, ?int $japanTotal): string
+    {
+        $label = self::JAPAN_ORIGIN_PAGES[$origin]['label'];
+        $lead = '日本で公開された'.$label.'の歴代興行収入ランキング。';
+        if ($japanTotal !== null && $japanTotal > 0) {
+            $lead .= '日本の歴代上位'.$japanTotal.'作品のうち'.$label.$count.'作品。';
+        }
+
+        return $lead;
     }
 
     /**
      * @param  list<array<string, mixed>>  $rankingMovies
      * @param  array<string, mixed>|null  $nowPayload
      */
-    private function indexHtml(string $path = '/', array $rankingMovies = [], ?string $rankingUpdated = null, ?array $nowPayload = null): string
+    private function indexHtml(string $path = '/', array $rankingMovies = [], ?string $rankingUpdated = null, ?array $nowPayload = null, ?int $japanTotal = null): string
     {
         $styles = $this->viteStyles();
         $script = $this->viteScript();
-        $meta = $this->indexMeta($path, $rankingMovies, $rankingUpdated, $nowPayload);
+        $meta = $this->indexMeta($path, $rankingMovies, $rankingUpdated, $nowPayload, $japanTotal);
         $title = $this->h($meta['title']);
         $description = $this->h($meta['description']);
         $canonical = $this->h($meta['canonical']);

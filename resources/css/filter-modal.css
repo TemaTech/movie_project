@@ -133,6 +133,20 @@
     box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
 }
 
+/* 邦画・洋画のチップはページへのリンク（<a>）。ほかのチップと同じ見た目にする */
+a.filter-chip {
+    text-decoration: none;
+}
+
+a.filter-chip:hover {
+    color: rgba(255, 255, 255, 0.8);
+}
+
+a.filter-chip.active,
+a.filter-chip.active:hover {
+    color: #fff;
+}
+
 /* カテゴリ区分（実写/アニメ）の特別スタイル */
 .filter-chip.category-all.active {
     background: linear-gradient(135deg, #6b7280 0%, #4b5563 100%);

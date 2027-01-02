@@ -39,8 +39,13 @@ class RankingNowLinkTest extends TestCase
             $top,
         );
         $this->assertStringContainsString(
-            '<p class="ranking-static-switch"><a href="/">世界の歴代映画興行収入ランキング</a> · <a href="/now/">公開中の興行収入</a> · <a href="/series/">シリーズ興行収入</a></p>',
+            '<p class="ranking-static-switch"><a href="/japan/hoga/">邦画ランキング</a> · <a href="/japan/yoga/">洋画ランキング</a> · <a href="/">世界の歴代映画興行収入ランキング</a> · <a href="/now/">公開中の興行収入</a> · <a href="/series/">シリーズ興行収入</a></p>',
             $japan,
+        );
+        // 邦画・洋画のページからは、日本ランキングともう一方へ戻れる
+        $this->assertStringContainsString(
+            '<p class="ranking-static-switch"><a href="/japan/">日本の歴代映画興行収入ランキング</a> · <a href="/japan/yoga/">洋画ランキング</a> · <a href="/">世界の歴代映画興行収入ランキング</a> · <a href="/now/">公開中の興行収入</a> · <a href="/series/">シリーズ興行収入</a></p>',
+            $index->invoke($command, '/japan/hoga/', $movies, null),
         );
     }
 }

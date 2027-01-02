@@ -6,9 +6,11 @@ import '../css/static-site.css';
 import '../css/movie-page.css';
 import { openMovieModal, setUsdJpy } from './static-modal';
 import {
+    JAPAN_ORIGIN_PAGES,
     activeFilterCount,
     bindFilterModal,
     filterMovies,
+    japanOrigin,
     renderFilterModal,
     updateFilterBadges,
 } from './static-filters';
@@ -32,6 +34,7 @@ const newsCatalog = new Map();
 const defaultState = () => ({
     view: 'ranking',
     region: 'global',
+    origin: 'all',
     category: 'all',
     showingOnly: false,
     genres: [],
@@ -203,6 +206,11 @@ function parseStateFromUrl() {
     } else if (path === '/japan' || params.get('tab') === 'japan') {
         next.view = 'ranking';
         next.region = 'japan';
+    } else if (path.startsWith('/japan/') && Object.hasOwn(JAPAN_ORIGIN_PAGES, path.slice('/japan/'.length))) {
+        // /japan/hoga/・/japan/yoga/ は、邦画・洋画を選んだ日本ランキング
+        next.view = 'ranking';
+        next.region = 'japan';
+        next.origin = path.slice('/japan/'.length);
     } else {
         next.view = 'ranking';
         next.region = 'global';
@@ -235,7 +243,8 @@ function buildUrl(nextState) {
     if (nextState.globalPage > 1) params.set('global_page', String(nextState.globalPage));
     if (nextState.japanPage > 1) params.set('japan_page', String(nextState.japanPage));
     const query = params.toString();
-    const base = nextState.region === 'japan' ? '/japan/' : '/';
+    const origin = japanOrigin(nextState);
+    const base = origin ? JAPAN_ORIGIN_PAGES[origin].path : (nextState.region === 'japan' ? '/japan/' : '/');
     if (!query) return base;
     return base === '/' ? `/?${query}` : `${base}?${query}`;
 }
@@ -469,21 +478,24 @@ function documentTitle() {
             || initialNowJapanTitle
             || '最新 映画興行収入ランキング（日本・公開中）';
     }
-    return rankingSeoTitle(state.region === 'japan');
+    return rankingSeoTitle(state.region === 'japan', japanOrigin(state));
 }
 
 // ExportStaticSite::rankingSeoName と揃える
-function rankingSeoName(isJapan) {
+function rankingSeoName(isJapan, origin = null) {
+    if (isJapan && origin) return JAPAN_ORIGIN_PAGES[origin].name;
     return isJapan ? '日本の歴代映画興行収入ランキング' : '世界の歴代映画興行収入ランキング';
 }
 
 // ExportStaticSite::rankingSeoTitle と揃える。年はデータ更新日（日本時間の "Y-m-d H:i:s"）の年。
-function rankingSeoTitle(isJapan) {
+// 件数はそのページ（日本全体・邦画・洋画）の作品数。ほかの絞り込みでは変えない。
+function rankingSeoTitle(isJapan, origin = null) {
     const updated = isJapan ? siteData?.japanLastUpdated : siteData?.globalLastUpdated;
     const year = /^\d{4}/.test(updated || '') ? updated.slice(0, 4) : String(new Date().getFullYear());
-    const count = isJapan ? (siteData?.japan?.length || 0) : 0;
+    const japan = siteData?.japan || [];
+    const count = isJapan ? (origin ? japan.filter((movie) => movie.origin === origin).length : japan.length) : 0;
     const top = count > 0 ? `TOP${count}` : '';
-    return `${rankingSeoName(isJapan)}${top}【${year}年最新】｜MUBIRAN`;
+    return `${rankingSeoName(isJapan, origin)}${top}【${year}年最新】｜MUBIRAN`;
 }
 
 function bindMovieInteractions(data) {
@@ -542,8 +554,9 @@ function headerHtml() {
         <span class="filter-text">絞り込み</span>
     </button>`;
     const nowUrl = state.region === 'global' ? '/now/global/' : '/now/';
-    const rankingUrl = state.region === 'japan' ? '/japan/' : '/';
-    const regionUrl = (region) => buildUrl({ ...state, region });
+    const rankingUrl = japanOrigin(state) ? JAPAN_ORIGIN_PAGES[state.origin].path : (state.region === 'japan' ? '/japan/' : '/');
+    // 邦画・洋画は日本ランキングだけの絞り込み。地域を切り替えたら外す。
+    const regionUrl = (region) => buildUrl({ ...state, region, origin: 'all' });
     return `<header>
         <a href="/" class="logo-link" aria-label="MUBIRAN トップ"><img src="/images/logo.png" alt="MUBIRAN" class="logo-img"></a>
         <div class="header-controls">
@@ -646,7 +659,7 @@ function bindHeader() {
     document.querySelectorAll('[data-region]').forEach((button) => {
         button.addEventListener('click', (event) => {
             event.preventDefault();
-            navigate({ region: button.dataset.region });
+            navigate({ region: button.dataset.region, origin: 'all' });
         });
     });
 }
@@ -704,7 +717,7 @@ function render(data) {
     const top = movies.filter((movie) => movie.rank <= 3);
     const rest = movies.filter((movie) => movie.rank > 3);
     const isJapan = state.region === 'japan';
-    const title = rankingSeoName(isJapan);
+    const title = rankingSeoName(isJapan, japanOrigin(state));
     const lastUpdated = isJapan ? data.japanLastUpdated : data.globalLastUpdated;
 
     app.innerHTML = `${headerHtml()}

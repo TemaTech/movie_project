@@ -8,6 +8,7 @@ use App\Services\BoxOffice\GlobalRankingAssembler;
 use App\Services\BoxOffice\HistoryRecorder;
 use App\Services\BoxOffice\MovieIdentity;
 use App\Services\BoxOffice\TheatricalRun;
+use App\Services\BoxOffice\TmdbRevenue;
 use App\Services\Tmdb\TmdbClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -213,12 +214,13 @@ class FetchGlobalBoxOffice extends Command
 
             // 興行収入は作品ページと同じ英語（en-US）の revenue を使う。
             // TMDB は言語ごとにこの値を持っていて、日本語訳だけ更新が遅れることがある。
-            $revenue = (int) ($englishDetails['revenue'] ?? 0);
-            if ($revenue === 0 || $revenue === 1000000000) {
-                $revenue = (int) ($movieDetails['revenue'] ?? ($movie['revenue'] ?? 0));
+            // 仮の値・小さすぎる値（TmdbRevenue）なら日本語の値を使い、それも使えなければ載せない。
+            $revenue = TmdbRevenue::usdOrZero($englishDetails['revenue'] ?? 0);
+            if ($revenue === 0) {
+                $revenue = TmdbRevenue::usdOrZero($movieDetails['revenue'] ?? ($movie['revenue'] ?? 0));
             }
 
-            if ($revenue === 0 || $revenue === 1000000000) {
+            if ($revenue === 0) {
                 $this->info(sprintf(
                     'スキップ: %s (興行収入: $%s - 信頼性の低いデータ)',
                     $movie['title'] ?? $movieDetails['title'],
@@ -524,8 +526,9 @@ class FetchGlobalBoxOffice extends Command
             $this->warn(sprintf('シリーズ作品 %d の詳細を取得できませんでした。コレクションの作品名のみ残します', $tmdbId));
         }
 
-        $revenue = (int) ($details['revenue'] ?? 0);
-        if ($revenue === 1_000_000_000 || $revenue > 3_000_000_000) {
+        // 仮の値・小さすぎる値（TmdbRevenue）と、世界歴代1位を超える値は不明（0）として保存する
+        $revenue = TmdbRevenue::usdOrZero($details['revenue'] ?? 0);
+        if ($revenue > 3_000_000_000) {
             $revenue = 0;
         }
 
@@ -603,13 +606,12 @@ class FetchGlobalBoxOffice extends Command
         }
 
         $details = $this->tmdb->getMovie($tmdbId, 'ja');
-        $revenue = (int) ($details['revenue'] ?? 0);
-        if ($details === null || $revenue === 0 || $revenue === 1_000_000_000) {
+        if ($details === null || ! TmdbRevenue::isPlausible($details['revenue'] ?? 0)) {
             $english = $this->tmdb->getMovie($tmdbId, 'en-US');
             if (is_array($english)) {
                 if ($details === null) {
                     $details = $english;
-                } elseif ((int) ($english['revenue'] ?? 0) > 0) {
+                } elseif (TmdbRevenue::isPlausible($english['revenue'] ?? 0)) {
                     $details['revenue'] = $english['revenue'];
                     $details['belongs_to_collection'] = $details['belongs_to_collection']
                         ?? ($english['belongs_to_collection'] ?? null);
